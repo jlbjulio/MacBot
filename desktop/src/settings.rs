@@ -190,8 +190,11 @@ impl MacBot {
         pick(&panel.language, &LANGUAGE, config["language"].as_str().unwrap_or("en"), window, cx);
         self.settings.open = true;
         self.settings.confirm_delete = None;
-        self.settings.connections_busy = true;
-        self.load_connections(window, cx);
+        // A connection change still running reloads the list when it ends; reloading now would unlock it early.
+        if !self.settings.connections_busy {
+            self.settings.connections_busy = true;
+            self.load_connections(window, cx);
+        }
         self.run(window, cx, |api| api.get("/privacy"), |this, result, _, _| {
             if let Some(privacy) = this.fail(result) {
                 this.settings.privacy = privacy;
@@ -414,6 +417,9 @@ impl MacBot {
                     // Another one is still opening: leave an empty view it will fill (or stay empty if it fails).
                     this.active = None;
                     this.messages.clear();
+                    this.sources.clear();
+                    this.approval = None;
+                    this.recoverable = None;
                 } else {
                     this.new_chat(window, cx);
                 }

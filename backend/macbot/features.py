@@ -55,14 +55,14 @@ def feature_routes(service):
         rows = service.store.execute("SELECT content FROM messages WHERE id=? AND role='assistant'", (identifier,))
         if not rows:
             raise HTTPException(404, "The assistant message could not be found.")
-        from .artifacts import synthesize
-        # The engine name keeps recordings cached by an earlier voice engine from being replayed.
-        path = service.store.directory / "artifacts" / f"voice-{identifier}-kokoro.wav"
+        from .artifacts import speech_language, synthesize
+        language = speech_language(rows[0]["content"], service.store.setting("settings", {}).get("language", "en"))
+        # Engine and voice language in the name: a recording made by an earlier engine or in the other voice is not replayed.
+        path = service.store.directory / "artifacts" / f"voice-{identifier}-kokoro-{language}.wav"
         if not path.exists():
             async with service.work_lock:
                 await asyncio.to_thread(service.retrieval.release_models)
                 await service.runtime.unload(service.store.setting("settings", {}).get("model", "macbot-4b"))
-                language = service.store.setting("settings", {}).get("language", "en")
                 await asyncio.to_thread(synthesize, rows[0]["content"], path, service.store.directory, language)
         return FileResponse(path, filename="MacBot-voice.wav")
 

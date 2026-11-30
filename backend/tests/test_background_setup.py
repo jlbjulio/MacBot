@@ -50,6 +50,25 @@ async def test_downloads_unlock_individually_without_holding_inference_lock(tmp_
     assert not status["capabilities"]["audio"]
 
 
+async def test_start_downloads_through_the_http_route(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    controller = setup.Setup(tmp_path)
+    monkeypatch.setattr(controller, "status", lambda: {"status": "waiting"})
+    runs = []
+
+    async def run(service):
+        runs.append(1)
+
+    monkeypatch.setattr(controller, "run", run)
+    service = SimpleNamespace(setup=controller, tasks={}, store=SimpleNamespace(directory=tmp_path))
+    app = FastAPI()
+    app.include_router(setup.setup_routes(service))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/api/setup")
+    await asyncio.sleep(0.01)
+    assert response.status_code == 200 and response.json() == {"started": True} and runs == [1]
+
+
 async def test_resume_right_after_pause_restarts_the_downloads(tmp_path, monkeypatch):
     controller = setup.Setup(tmp_path)
     monkeypatch.setattr(controller, "status", lambda: {"status": "downloading"})

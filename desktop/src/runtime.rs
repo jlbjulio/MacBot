@@ -145,9 +145,9 @@ pub fn single_instance() -> Option<Instance> {
     }
 }
 
-/// Brings the open MacBot window to the front, so a second launch is not silent: the window of the process that
-/// holds this workspace (its id from `instance.pid`), else one from this same executable when that file is missing,
-/// unwritable or stale.
+/// Brings the open MacBot window forward on a second launch: the window of the process that holds this workspace
+/// (its id from `instance.pid`), else, when that file is missing or stale, the only window of this same executable.
+/// With none (still opening) or several (other workspaces), it does nothing rather than show the wrong one.
 fn show_running(pid: Option<u32>) {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
@@ -181,11 +181,14 @@ fn show_running(pid: Option<u32>) {
             GetWindowThreadProcessId(window, &mut owner);
             windows.push((window, owner));
         }
-        let chosen = windows
-            .iter()
-            .find(|(_, owner)| Some(*owner) == pid)
-            .or_else(|| windows.iter().find(|(_, owner)| same_exe(*owner)));
-        let Some(&(window, _)) = chosen else { return };
+        let chosen = match windows.iter().find(|(_, owner)| Some(*owner) == pid) {
+            Some(&(window, _)) => Some(window),
+            None => {
+                let ours: Vec<_> = windows.iter().filter(|(_, owner)| same_exe(*owner)).collect();
+                (ours.len() == 1).then(|| ours[0].0)
+            }
+        };
+        let Some(window) = chosen else { return };
         if IsIconic(window) != 0 {
             ShowWindow(window, SW_RESTORE);
         }

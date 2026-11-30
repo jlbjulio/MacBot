@@ -306,8 +306,8 @@ def setup_routes(service):
     async def status():
         return controller.status()
 
-    @router.post("/setup")
     def launch():
+        controller.resume = False
         controller.stop.clear()
         controller.task = asyncio.create_task(controller.run(service))
         service.tasks["setup"] = controller.task
@@ -318,7 +318,6 @@ def setup_routes(service):
             service.tasks.pop("setup")
         # Resume arrived while this paused run was winding down, and no Pause came after it.
         if controller.resume and controller.task is task:
-            controller.resume = False
             launch()
 
     @router.post("/setup")
