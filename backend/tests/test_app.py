@@ -170,6 +170,16 @@ def test_downloadable_artifacts_open_with_content(tmp_path, fmt):
         assert "Contenido comprobable" in path.read_text(encoding="utf-8")
 
 
+def test_dictation_left_by_a_closed_app_is_removed_on_start(tmp_path):
+    leftover = tmp_path / "uploads/macbot-audio-x1"
+    leftover.mkdir(parents=True)
+    (leftover / "audio.wav").write_bytes(b"voice")
+    kept = tmp_path / "uploads/attachment.pdf"
+    kept.write_bytes(b"pdf")
+    module.remove_dictation_leftovers(tmp_path)
+    assert not leftover.exists() and kept.exists()
+
+
 def test_saved_base_whisper_setting_keys_uploads_as_small():
     # The upload cache key and the transcriber must agree, or old "base" transcripts are reused.
     assert module.whisper_choice({"whisper_model": "base"}) == "small"

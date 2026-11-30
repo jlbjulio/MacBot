@@ -108,14 +108,20 @@ impl Drop for Instance {
         }
     }
 }
-pub fn single_instance() -> Option<Instance> {
+fn loopback(url: &str) -> bool {
+    ["http://127.0.0.1:", "http://localhost:"].iter().any(|host| url.to_ascii_lowercase().starts_with(host))
+}
+
+/// The mutex name for a workspace folder; every spelling of one folder (relative, `\.`, case) gives the same name.
+fn lock_name(folder: &Path) -> String {
     use sha2::{Digest, Sha256};
-    let folder = data_directory().unwrap_or_default();
+    let folder = fs::create_dir_all(folder).and_then(|_| fs::canonicalize(folder)).unwrap_or_else(|_| folder.to_path_buf());
     let digest = Sha256::digest(folder.to_string_lossy().to_lowercase().as_bytes());
-    let name: Vec<u16> = format!("Local\\MacBot-{:x}", digest)[..30]
-        .encode_utf16()
-        .chain(Some(0))
-        .collect();
+    format!("Local\\MacBot-{:x}", digest)[..30].to_string()
+}
+
+pub fn single_instance() -> Option<Instance> {
+    let name: Vec<u16> = lock_name(&data_directory().unwrap_or_default()).encode_utf16().chain(Some(0)).collect();
     unsafe {
         let handle = windows_sys::Win32::System::Threading::CreateMutexW(std::ptr::null(), 0, name.as_ptr());
         if handle.is_null() {
@@ -209,11 +215,13 @@ impl Runtime {
     }
 
     fn start_backend(&self) -> Result<Connection, String> {
+        // Development launcher override; it may only point at this PC, since the token and chats travel in plain HTTP.
         if let Ok(token) = std::env::var("MACBOT_TOKEN") {
-            return Ok(Connection {
-                base_url: std::env::var("MACBOT_API_URL").unwrap_or("http://127.0.0.1:8765/api".into()),
-                token,
-            });
+            let base_url = std::env::var("MACBOT_API_URL").unwrap_or("http://127.0.0.1:8765/api".into());
+            if !loopback(&base_url) {
+                return Err("MACBOT_API_URL must point at http://127.0.0.1 or http://localhost.".into());
+            }
+            return Ok(Connection { base_url, token });
         }
         let root = root()?;
         let portable = portable(&root);
@@ -439,4 +447,25 @@ pub fn begin_startup(runtime: &Arc<Runtime>) {
             Err(error) => state.phase("failed", previous.completed, previous.total, &error),
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{lock_name, loopback};
+
+    #[test]
+    fn one_workspace_folder_has_one_lock_whatever_its_spelling() {
+        let folder = std::env::temp_dir().join(format!("macbot-lock-{}", std::process::id()));
+        let name = lock_name(&folder);
+        assert_eq!(lock_name(&folder.join(".")), name);
+        assert_eq!(lock_name(std::path::Path::new(&folder.to_string_lossy().to_uppercase())), name);
+        assert_ne!(lock_name(&folder.join("other")), name);
+        std::fs::remove_dir_all(&folder).ok();
+    }
+
+    #[test]
+    fn the_development_override_only_reaches_this_pc() {
+        assert!(loopback("http://127.0.0.1:8765/api") && loopback("http://localhost:9000/api"));
+        assert!(!loopback("http://example.com/api") && !loopback("http://127.0.0.1.example.com/api"));
+    }
 }

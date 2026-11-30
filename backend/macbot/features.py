@@ -12,6 +12,19 @@ class Approval(BaseModel):
     approved: bool
 
 
+def restore_masked(previous, updated):
+    """Fills masked secrets back from the saved connection, only while it still points where they were given."""
+    masked = any(content == "••••••" for field in ("env", "headers") for content in updated[field].values())
+    destination = ("transport", "url", "command")
+    if masked and any(previous.get(key, "") != updated.get(key, "") for key in destination):
+        raise ValueError("This connection now points somewhere else. Enter the credentials again for the new address.")
+    updated = dict(updated)
+    for field in ("env", "headers"):
+        updated[field] = {key: previous.get(field, {}).get(key, "") if content == "••••••" else content
+                          for key, content in updated[field].items()}
+    return updated
+
+
 def feature_routes(service):
     router = APIRouter(prefix="/api")
     add_workspace(service.store)
@@ -66,11 +79,10 @@ def feature_routes(service):
         rows = service.store.execute("SELECT data FROM mcp_servers WHERE id=?", (identifier,))
         if not rows:
             raise HTTPException(404, "This connection could not be found.")
-        previous = json.loads(rows[0]["data"])
-        updated = value.model_dump()
-        for field in ("env", "headers"):
-            updated[field] = {key: previous.get(field, {}).get(key, "") if content == "••••••" else content
-                              for key, content in updated[field].items()}
+        try:
+            updated = restore_masked(json.loads(rows[0]["data"]), value.model_dump())
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
         from .secrets import seal_config
         updated = seal_config(updated)
         service.store.execute("UPDATE mcp_servers SET data=? WHERE id=?", (json.dumps(updated), identifier))

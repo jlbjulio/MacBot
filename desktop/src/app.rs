@@ -214,6 +214,8 @@ pub struct MacBot {
     // Workspace
     pub(crate) chats: Vec<Chat>,
     pub(crate) active: Option<String>,
+    /// The conversation being opened; sending waits until it arrives.
+    selecting: Option<String>,
     pub(crate) messages: Vec<Message>,
     pub(crate) config: Value,
     pub(crate) models: Value,
@@ -290,6 +292,7 @@ impl MacBot {
             capabilities_seen: String::new(),
             chats: Vec::new(),
             active: None,
+            selecting: None,
             messages: Vec::new(),
             config: json!({"model": "macbot-4b", "reasoning": "medium", "whisper_model": "small", "language": "en"}),
             models: json!({"available": false, "models": []}),
@@ -418,6 +421,8 @@ impl MacBot {
             self.run(window, cx, |api| api.quick(Method::POST, "/setup"), |this, result, _, _| {
                 if let Err(error) = result {
                     this.setup_error = error;
+                    // The backend still says "waiting", so the next poll tries again.
+                    this.setup_started = false;
                 }
             });
         }
@@ -536,6 +541,7 @@ impl MacBot {
             return;
         }
         self.active = None;
+        self.selecting = None;
         self.messages.clear();
         self.uploads.clear();
         self.sources.clear();
@@ -552,6 +558,7 @@ impl MacBot {
             return;
         }
         let path = format!("/chats/{id}");
+        self.selecting = Some(id.clone());
         self.run(
             window,
             cx,
@@ -566,6 +573,11 @@ impl MacBot {
                 Ok((conversation, pending))
             },
             move |this, result, window, cx| {
+                // Only the latest click counts; an earlier, slower response is dropped.
+                if this.selecting.as_ref() != Some(&id) {
+                    return;
+                }
+                this.selecting = None;
                 let Some((conversation, pending)) = this.fail(result) else { return };
                 let messages = serde_json::from_value(conversation["messages"].clone()).unwrap_or_default();
                 this.active = Some(id);
@@ -589,7 +601,10 @@ impl MacBot {
     }
 
     fn can_send(&self, cx: &App) -> bool {
+        // Settings covers the composer, and a send while a chat is still opening would go to the previous one.
         !self.busy
+            && !self.settings.open
+            && self.selecting.is_none()
             && !self.uploading
             && self.recording.is_none()
             && !self.transcribing

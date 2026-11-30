@@ -42,3 +42,6 @@ def test_research_fallback_passages_are_exact_and_bounded():
     assert "could not verify" in render_report([], 1, passages)
     text = "Authorization requests include a client ID and a redirect URI for the registered application."
     assert source_passages("What is the client_id and redirect_uri?", [{"id": 3, "status": "read", "text": text}])
+    # A one-term question needs only that term.
+    text = "La fotosíntesis convierte la luz solar en energía química dentro de las plantas."
+    assert source_passages("¿Qué es la fotosíntesis?", [{"id": 4, "status": "read", "text": text}])

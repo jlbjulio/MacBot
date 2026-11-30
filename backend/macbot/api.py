@@ -36,8 +36,16 @@ setup = Setup(store.directory)
 retrieval = RetrievalIndex(store.directory, engine="gemma2")
 
 
+def remove_dictation_leftovers(directory):
+    # Closing MacBot mid-transcription ends the backend before its temporary folder is removed.
+    import shutil
+    for leftover in (directory / "uploads").glob("macbot-audio-*"):
+        shutil.rmtree(leftover, ignore_errors=True)
+
+
 @asynccontextmanager
 async def lifespan(app):
+    remove_dictation_leftovers(store.directory)
     if not os.environ.get("MACBOT_TOKEN"):
         logger.warning("MACBOT_TOKEN is missing. Start through the desktop app or the development launcher.")
     yield

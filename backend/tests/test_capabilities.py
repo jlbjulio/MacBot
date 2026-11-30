@@ -53,6 +53,18 @@ def test_mcp_credentials_are_encrypted_and_redacted(tmp_path):
     store.db.close()
 
 
+def test_saved_credentials_never_follow_a_connection_to_a_new_address():
+    from macbot.features import restore_masked
+    previous = {"transport": "http", "url": "https://tools.example/mcp", "headers": {"Authorization": "sealed"}, "env": {}}
+    same = {"transport": "http", "url": "https://tools.example/mcp", "headers": {"Authorization": "••••••"}, "env": {}}
+    assert restore_masked(previous, same)["headers"]["Authorization"] == "sealed"
+    moved = {**same, "url": "https://other.example/mcp"}
+    with pytest.raises(ValueError, match="Enter the credentials again"):
+        restore_masked(previous, moved)
+    typed = {**moved, "headers": {"Authorization": "Bearer new"}}
+    assert restore_masked(previous, typed)["headers"]["Authorization"] == "Bearer new"
+
+
 async def test_real_workspace_mcp_is_scoped_and_replay_safe(tmp_path):
     store = Store(tmp_path)
     add_workspace(store)

@@ -276,7 +276,10 @@ def write_deck(value, path):
 SPANISH_WORDS = {"el", "la", "los", "las", "de", "del", "al", "que", "y", "en", "un", "una", "es", "son", "está", "por", "para",
                  "con", "sin", "se", "su", "sus", "tu", "tus", "lo", "como", "pero", "más", "este", "esta", "soy", "puedo",
                  "hola", "gracias", "hasta", "pronto", "adiós", "sí", "buenos", "buenas", "días", "tardes", "noches",
-                 "bien", "muy", "gusto", "también", "aquí", "hoy", "claro", "vale", "listo", "perfecto"}
+                 "bien", "muy", "gusto", "también", "aquí", "hoy", "claro", "vale", "listo", "perfecto",
+                 "tiene", "tienen", "hay", "fue", "era", "puede", "pueden", "hace", "tres", "mil", "millones"}
+# Endings English words almost never have; they catch Spanish replies with few common words.
+SPANISH_ENDINGS = ("mente", "ción", "ciones", "ientos", "iendo")
 ENGLISH_WORDS = {"the", "of", "and", "to", "in", "is", "that", "for", "it", "with", "as", "on", "be", "this", "are", "you",
                  "not", "or", "by", "can", "your", "i", "am", "my"}
 
@@ -285,7 +288,8 @@ def speech_language(text):
     lowered = text.lower()
     words = re.findall(r"[a-záéíóúñü]+", lowered)
     # Accents, ñ and opening ¿¡ only appear in the Spanish replies MacBot writes.
-    spanish = sum(word in SPANISH_WORDS for word in words) + len(re.findall(r"[áéíóúñ¿¡]", lowered))
+    spanish = (sum(word in SPANISH_WORDS or word.endswith(SPANISH_ENDINGS) for word in words)
+               + len(re.findall(r"[áéíóúñ¿¡]", lowered)))
     return "es" if spanish > sum(word in ENGLISH_WORDS for word in words) else "en"
 
 

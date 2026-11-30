@@ -59,11 +59,13 @@ fn import_bodies(raw: &str) -> Result<Vec<Value>, String> {
         .into_iter()
         .map(|(name, config)| {
             let Value::Object(config) = config else { return Err(invalid()) };
-            if !config.get("url").is_some_and(Value::is_string) && !config.get("command").is_some_and(Value::is_string) {
+            // An empty "url" is how the API returns local connections, so it means stdio.
+            let filled = |key: &str| config.get(key).and_then(Value::as_str).is_some_and(|text| !text.trim().is_empty());
+            let http = filled("url");
+            if !http && !filled("command") {
                 return Err(invalid());
             }
             let mut config = config.clone();
-            let http = config.get("url").is_some_and(Value::is_string);
             config.insert("transport".into(), json!(if http { "http" } else { "stdio" }));
             config.insert("enabled".into(), json!(false));
             config.insert("trusted".into(), json!(false));
@@ -89,6 +91,8 @@ mod tests {
         assert_eq!(bodies.len(), 2);
         assert!(bodies.iter().all(|body| body["enabled"] == false && body["trusted"] == false));
         assert!(bodies.iter().any(|body| body["name"] == "Web" && body["transport"] == "http"));
+        let local = import_bodies(r#"{"name":"Local","command":"tools.exe","url":""}"#).unwrap();
+        assert_eq!(local[0]["transport"], "stdio");
     }
 }
 
@@ -193,6 +197,8 @@ impl MacBot {
 
     fn load_connections(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.run(window, cx, |api| Ok((api.get("/mcp/servers")?, api.get("/capabilities")?)), |this, result, _, _| {
+            // Controls unlock only with fresh rows: an action on a stale row would resend its old trust setting.
+            this.settings.working = false;
             if let Some((servers, capabilities)) = this.fail(result) {
                 this.settings.servers = servers.as_array().cloned().unwrap_or_default();
                 this.settings.capabilities = capabilities;
@@ -210,7 +216,6 @@ impl MacBot {
         self.settings.working = true;
         self.settings.status.clear();
         self.run(window, cx, work, |this, result, window, cx| {
-            this.settings.working = false;
             if let Some(status) = this.fail(result) {
                 this.settings.status = status;
             }
@@ -321,7 +326,6 @@ impl MacBot {
             Ok(("Connection saved. Inspect its tools, then enable it when you are ready.".to_string(), None))
         };
         self.run(window, cx, work, |this, result, window, cx| {
-            this.settings.working = false;
             // On a full failure `fail` shows the error and the pasted text stays so it can be corrected.
             if let Some((status, rest)) = this.fail(result) {
                 let text = rest.clone().unwrap_or_default();
