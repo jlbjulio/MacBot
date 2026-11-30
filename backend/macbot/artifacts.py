@@ -277,28 +277,30 @@ SPANISH_WORDS = {"el", "la", "los", "las", "de", "del", "al", "que", "y", "en", 
                  "con", "sin", "se", "su", "sus", "tu", "tus", "lo", "como", "pero", "más", "este", "esta", "soy", "puedo",
                  "hola", "gracias", "hasta", "pronto", "adiós", "sí", "buenos", "buenas", "días", "tardes", "noches",
                  "bien", "muy", "gusto", "también", "aquí", "hoy", "claro", "vale", "listo", "perfecto",
-                 "tiene", "tienen", "fue", "puede", "pueden", "hace", "tres", "millones"}  # Not "era", "hay", "mil": English too.
+                 "tiene", "tienen", "hay", "fue", "era", "puede", "pueden", "hace", "tres", "mil", "millones"}
 # Endings English words almost never have; they catch Spanish replies with few common words.
 SPANISH_ENDINGS = ("mente", "ción", "ciones", "ientos", "iendo")
 ENGLISH_WORDS = {"the", "of", "and", "to", "in", "is", "that", "for", "it", "with", "as", "on", "be", "this", "are", "you",
                  "not", "or", "by", "can", "your", "i", "am", "my"}
 
 
-def speech_language(text):
+def speech_language(text, fallback="en"):
+    """'es' or 'en' for a reply; `fallback` (the language chosen in Settings) settles a tie."""
     lowered = text.lower()
     words = re.findall(r"[a-záéíóúñü]+", lowered)
     # Accents, ñ and opening ¿¡ only appear in the Spanish replies MacBot writes.
     spanish = (sum(word in SPANISH_WORDS or word.endswith(SPANISH_ENDINGS) for word in words)
                + len(re.findall(r"[áéíóúñ¿¡]", lowered)))
-    return "es" if spanish > sum(word in ENGLISH_WORDS for word in words) else "en"
+    english = sum(word in ENGLISH_WORDS for word in words)
+    return "es" if spanish > english else "en" if english > spanish else fallback if fallback in ("es", "en") else "en"
 
 
-def synthesize(text, path, directory):
+def synthesize(text, path, directory, fallback="en"):
     import soundfile
     from kokoro_onnx import Kokoro
     folder = prepare_asset(directory, "voice")
     engine = Kokoro(*(str(folder / name) for name in VOICE_FILES))
-    voice, lang = ("ef_dora", "es") if speech_language(text) == "es" else ("af_heart", "en-us")
+    voice, lang = ("ef_dora", "es") if speech_language(text, fallback) == "es" else ("af_heart", "en-us")
     samples, rate = engine.create(text[:6000], voice=voice, speed=1.0, lang=lang)
     # Write beside the target and publish only a verified recording, so a failed run is never cached.
     partial = path.with_name(path.name + ".partial")

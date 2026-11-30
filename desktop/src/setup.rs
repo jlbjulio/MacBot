@@ -44,7 +44,12 @@ impl MacBot {
         self.run(window, cx, move |api| api.quick(Method::POST, path), |this, result, _, _| {
             this.setup_pending = false;
             if let Err(error) = result {
-                this.setup_error = error;
+                // In the workspace the poll clears setup_error on paused/active states, so use the main error banner.
+                if this.workspace_ready {
+                    this.error = error;
+                } else {
+                    this.setup_error = error;
+                }
             }
         });
     }

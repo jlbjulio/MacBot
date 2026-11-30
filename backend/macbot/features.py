@@ -15,8 +15,9 @@ class Approval(BaseModel):
 def restore_masked(previous, updated):
     """Fills masked secrets back from the saved connection, only while it still points where they were given."""
     masked = any(content == "••••••" for field in ("env", "headers") for content in updated[field].values())
-    destination = ("transport", "url", "command", "args", "cwd")  # For a local program, args and cwd choose what runs.
-    if masked and any(previous.get(key, "") != updated.get(key, "") for key in destination):
+    # What decides where secrets go: the address for HTTP; the program, its arguments and folder for a local one.
+    destination = ("transport", "url") if updated.get("transport") == "http" else ("transport", "command", "args", "cwd")
+    if masked and any((previous.get(key) or "") != (updated.get(key) or "") for key in destination):
         raise ValueError("This connection now points somewhere else. Enter the credentials again for the new address.")
     updated = dict(updated)
     for field in ("env", "headers"):
@@ -61,7 +62,8 @@ def feature_routes(service):
             async with service.work_lock:
                 await asyncio.to_thread(service.retrieval.release_models)
                 await service.runtime.unload(service.store.setting("settings", {}).get("model", "macbot-4b"))
-                await asyncio.to_thread(synthesize, rows[0]["content"], path, service.store.directory)
+                language = service.store.setting("settings", {}).get("language", "en")
+                await asyncio.to_thread(synthesize, rows[0]["content"], path, service.store.directory, language)
         return FileResponse(path, filename="MacBot-voice.wav")
 
     @router.get("/mcp/servers")

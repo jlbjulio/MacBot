@@ -137,9 +137,7 @@ pub fn single_instance() -> Option<Instance> {
         }
         if windows_sys::Win32::Foundation::GetLastError() == windows_sys::Win32::Foundation::ERROR_ALREADY_EXISTS {
             windows_sys::Win32::Foundation::CloseHandle(handle);
-            if let Some(pid) = fs::read_to_string(&owner).ok().and_then(|text| text.trim().parse().ok()) {
-                show_running(pid);
-            }
+            show_running(fs::read_to_string(&owner).ok().and_then(|text| text.trim().parse().ok()));
             return None;
         }
         fs::write(&owner, std::process::id().to_string()).ok();
@@ -147,27 +145,47 @@ pub fn single_instance() -> Option<Instance> {
     }
 }
 
-/// Brings the window of the MacBot process that holds this workspace to the front, so a second launch is not silent.
-fn show_running(pid: u32) {
+/// Brings the open MacBot window to the front, so a second launch is not silent: the window of the process that
+/// holds this workspace (its id from `instance.pid`), else one from this same executable when that file is missing,
+/// unwritable or stale.
+fn show_running(pid: Option<u32>) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         FindWindowExW, GetWindowThreadProcessId, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE,
     };
     let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-    // GPUI's window class with the MacBot title, owned by the process that holds the lock (not Zed, not another copy).
+    // GPUI's window class with the MacBot title (not Zed, which shares the class).
     let (class, title) = (wide("Zed::Window"), wide("MacBot"));
+    let same_exe = |process_id: u32| unsafe {
+        let Ok(exe) = std::env::current_exe() else { return false };
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id);
+        if process.is_null() {
+            return false;
+        }
+        let mut path = [0u16; 1024];
+        let mut length = path.len() as u32;
+        let named = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut length) != 0;
+        CloseHandle(process);
+        named && String::from_utf16_lossy(&path[..length as usize]).eq_ignore_ascii_case(&exe.to_string_lossy())
+    };
     unsafe {
+        let mut windows = Vec::new();
         let mut window = std::ptr::null_mut();
         loop {
             window = FindWindowExW(std::ptr::null_mut(), window, class.as_ptr(), title.as_ptr());
             if window.is_null() {
-                return;
+                break;
             }
             let mut owner = 0;
             GetWindowThreadProcessId(window, &mut owner);
-            if owner == pid {
-                break;
-            }
+            windows.push((window, owner));
         }
+        let chosen = windows
+            .iter()
+            .find(|(_, owner)| Some(*owner) == pid)
+            .or_else(|| windows.iter().find(|(_, owner)| same_exe(*owner)));
+        let Some(&(window, _)) = chosen else { return };
         if IsIconic(window) != 0 {
             ShowWindow(window, SW_RESTORE);
         }

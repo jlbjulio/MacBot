@@ -14,7 +14,10 @@ def test_read_aloud_picks_the_reply_language():
     assert speech_language("Hola, gracias. Hasta pronto.") == "es"
     assert speech_language("Madrid tiene aproximadamente tres millones cuatrocientos mil habitantes") == "es"
     assert speech_language("The commando mentioned an approximate population of three million.") == "en"
-    assert speech_language("A new era in AI.") == "en" and speech_language("Hay fever season.") == "en"
+    assert speech_language("A new era in AI.") == "en"
+    assert speech_language("Hay mil habitantes.") == "es" and speech_language("Hay 3 archivos.") == "es"
+    # A reply with no signal either way uses the language chosen in Settings.
+    assert speech_language("OK, 42.", "es") == "es" and speech_language("OK, 42.") == "en"
     assert speech_language("Hello, I am MacBot. I can read your documents and create images without internet.") == "en"
     assert speech_language("Use a GPU with 8 GB for the larger image model.") == "en"
 

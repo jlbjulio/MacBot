@@ -67,6 +67,9 @@ def test_saved_credentials_never_follow_a_connection_to_a_new_address():
     other_package = {**local, "args": ["-y", "other-package"], "env": {"API_KEY": "••••••"}}
     with pytest.raises(ValueError, match="Enter the credentials again"):
         restore_masked(local, other_package)
+    # Fields a transport ignores don't count: an HTTP connection renamed with a different cwd keeps its secret.
+    renamed = {**same, "name": "Renamed", "cwd": "", "args": []}
+    assert restore_masked({**previous, "cwd": "C:/old"}, renamed)["headers"]["Authorization"] == "sealed"
 
 
 async def test_real_workspace_mcp_is_scoped_and_replay_safe(tmp_path):

@@ -198,6 +198,7 @@ class Setup:
         self.state = {"status": "waiting", "model": "", "completed": 0, "total": 0, "file": "", "error": "",
                       "reused_bytes": 0, "failures": {}}
         self.task: asyncio.Task[None] | None = None
+        self.resume = False  # Resume was asked while a paused run was still winding down.
         self.manifest = json.loads((Path(__file__).resolve().parents[1] / "chat-model.json").read_text()) if (Path(__file__).resolve().parents[1] / "chat-model.json").exists() else None
 
     def chat_ready(self):
@@ -306,22 +307,36 @@ def setup_routes(service):
         return controller.status()
 
     @router.post("/setup")
+    def launch():
+        controller.stop.clear()
+        controller.task = asyncio.create_task(controller.run(service))
+        service.tasks["setup"] = controller.task
+        controller.task.add_done_callback(finished)
+
+    def finished(task):
+        if service.tasks.get("setup") is task:
+            service.tasks.pop("setup")
+        # Resume arrived while this paused run was winding down, and no Pause came after it.
+        if controller.resume and controller.task is task:
+            controller.resume = False
+            launch()
+
+    @router.post("/setup")
     async def start():
         if controller.task and not controller.task.done():
             if not controller.stop.is_set():
                 return controller.status()
-            # Resume right after Pause: let the paused task wind down, then start again.
-            await asyncio.wait([controller.task])
+            # A paused run is still finishing its current read; restart when it ends instead of waiting here.
+            controller.resume = True
+            return {"resuming": True}
         if controller.status()["status"] == "ready":
             return controller.status()
-        controller.stop.clear()
-        controller.task = asyncio.create_task(controller.run(service))
-        service.tasks["setup"] = controller.task
-        controller.task.add_done_callback(lambda _: service.tasks.pop("setup", None))
+        launch()
         return {"started": True}
 
     @router.post("/setup/pause")
     async def pause():
+        controller.resume = False
         controller.stop.set()
         return {"paused": True}
     return router

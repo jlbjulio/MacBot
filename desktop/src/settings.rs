@@ -204,9 +204,13 @@ impl MacBot {
         self.run(window, cx, |api| Ok((api.get("/mcp/servers")?, api.get("/capabilities")?)), |this, result, _, _| {
             // Controls unlock only with fresh rows: an action on a stale row would resend its old trust setting.
             this.settings.connections_busy = false;
-            if let Some((servers, capabilities)) = this.fail(result) {
-                this.settings.servers = servers.as_array().cloned().unwrap_or_default();
-                this.settings.capabilities = capabilities;
+            match this.fail(result) {
+                Some((servers, capabilities)) => {
+                    this.settings.servers = servers.as_array().cloned().unwrap_or_default();
+                    this.settings.capabilities = capabilities;
+                }
+                // Without fresh rows nothing stays clickable; reopening Settings loads them again.
+                None => this.settings.servers.clear(),
             }
         });
     }
@@ -399,15 +403,20 @@ impl MacBot {
                 this.settings.open = false;
                 this.settings.confirm_delete = None;
                 this.settings.erase.update(cx, |state, cx| state.set_value("", window, cx));
-                let opening_other = this.selecting.is_some() && this.selecting != deleted;
-                if !all && (this.active != deleted || opening_other) {
-                    // Another conversation was opened (or is opening) meanwhile; keep it on screen.
+                if !all && this.active != deleted {
+                    // Another conversation is already on screen; keep it.
                     return this.refresh(window, cx);
                 }
-                // Drop in-memory copies of deleted images and recordings too.
+                // The deleted conversation leaves the screen, with its in-memory images and recordings.
                 this.images.clear();
                 this.sounds.clear();
-                this.new_chat(window, cx);
+                if !all && this.selecting.is_some() && this.selecting != deleted {
+                    // Another one is still opening: leave an empty view it will fill (or stay empty if it fails).
+                    this.active = None;
+                    this.messages.clear();
+                } else {
+                    this.new_chat(window, cx);
+                }
                 this.refresh(window, cx);
             },
         );
@@ -416,8 +425,9 @@ impl MacBot {
     fn render_connections(&mut self, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme().colors;
         let panel = &self.settings;
-        let working = panel.connections_busy;
-        let http =selected(&panel.transport, cx).unwrap_or("http") == "http";
+        // A delete or erase also locks connections: an erase must not race a save that re-adds credentials.
+        let working = panel.connections_busy || panel.working;
+        let http = selected(&panel.transport, cx).unwrap_or("http") == "http";
         let can_save = !text(&panel.name, cx).is_empty() && !text(&panel.address, cx).is_empty();
         let can_import = !panel.import.read(cx).value().trim().is_empty();
         let mut section = v_flex()
@@ -595,7 +605,7 @@ impl MacBot {
         let theme = cx.theme().colors;
         let panel = &self.settings;
         let privacy = &panel.privacy;
-        let can_erase = text(&panel.erase, cx) == ERASE && !panel.working;
+        let can_erase = text(&panel.erase, cx) == ERASE && !panel.working && !panel.connections_busy;
         let mut section = v_flex()
             .gap_2()
             .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Your data & privacy"))
@@ -627,7 +637,7 @@ impl MacBot {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(Button::new("confirm-delete").small().danger().label("Delete conversation").disabled(panel.working).on_click(
+                            .child(Button::new("confirm-delete").small().danger().label("Delete conversation").disabled(panel.working || panel.connections_busy).on_click(
                                 cx.listener(|this, _, window, cx| this.remove(false, window, cx)),
                             ))
                             .child(Button::new("keep-chat").small().label("Keep it").on_click(cx.listener(|this, _, _, cx| {

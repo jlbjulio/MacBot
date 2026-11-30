@@ -1457,7 +1457,9 @@ impl MacBot {
         let (preparation, completed, total, reason) = self.setup_state();
         let reason = if self.setup_error.is_empty() { reason } else { self.setup_error.clone() };
         let active = ["downloading", "verifying", "installing"].contains(&preparation.as_str());
-        if active || ["failed", "paused", "waiting"].contains(&preparation.as_str()) {
+        // "waiting" is normal until the automatic start lands; it only needs a notice when that start failed.
+        let start_failed = preparation == "waiting" && !self.setup_error.is_empty();
+        if active || start_failed || ["failed", "paused"].contains(&preparation.as_str()) {
             let text = match preparation.as_str() {
                 "paused" => "Downloads are paused. Some features stay unavailable until you resume.".to_string(),
                 "failed" | "waiting" if !reason.is_empty() => format!("Some features couldn't finish preparing: {reason}"),
