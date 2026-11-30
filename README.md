@@ -10,9 +10,9 @@ A local workspace for chat, files and creative projects. Built for Windows PCs (
 
 1. Download the portable ZIP from Releases and extract it.
 2. Open **MacBot.exe**. Keep the **MacBot** support folder beside it.
-3. Let first-time preparation finish. Downloads support pause, resume and retry, and reuse compatible cached files.
+3. Start chatting as soon as the chat model is ready. The other features keep preparing in the background with visible progress, pause, resume and retry, and reuse compatible cached files.
 
-You need Windows x64, internet for preparation and around **22 GB of free space**. Models download once and stay outside the release ZIP. Local chat and creation work offline afterward; web research and remote tools need internet. The executable is unsigned.
+You need Windows x64, internet for preparation and around **23 GB of free space**. Models download once and stay outside the release ZIP. Local chat and creation work offline afterward; web research and remote tools need internet. The executable is unsigned.
 
 ## What you can do
 
@@ -21,6 +21,8 @@ You need Windows x64, internet for preparation and around **22 GB of free space*
 - Generate images, spoken audio, Word/PDF documents, spreadsheets and slides.
 - Dictate messages, transcribe audio and read replies aloud.
 - Connect local or remote MCP tools in **Settings** and approve their actions.
+
+MacBot is a native Windows app: it opens fast, uses little memory and needs no browser runtime. Drop files onto the window to attach them. Opening MacBot again brings the open window forward.
 
 Pick **Light**, **Dark** or **Match Windows** in Settings → Appearance. **Ctrl+,** opens Settings and **Ctrl+Shift+O** starts a new conversation.
 
