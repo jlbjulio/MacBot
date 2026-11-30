@@ -366,6 +366,10 @@ impl MacBot {
             |this, result, _, _| {
                 this.settings.saving = false;
                 if let Some((config, models)) = this.fail(result) {
+                    // The language settles which voice reads an ambiguous reply: fetch recordings again.
+                    if config["language"] != this.config["language"] {
+                        this.sounds.retain(|key, _| !key.starts_with("voice-"));
+                    }
                     this.config = config;
                     this.models = models;
                     this.settings.open = false;
@@ -418,6 +422,7 @@ impl MacBot {
                     this.active = None;
                     this.messages.clear();
                     this.sources.clear();
+                    this.error.clear();
                     this.approval = None;
                     this.recoverable = None;
                 } else {

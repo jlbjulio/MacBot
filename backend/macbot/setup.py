@@ -316,8 +316,8 @@ def setup_routes(service):
     def finished(task):
         if service.tasks.get("setup") is task:
             service.tasks.pop("setup")
-        # Resume arrived while this paused run was winding down, and no Pause came after it.
-        if controller.resume and controller.task is task:
+        # Resume arrived while this paused run was winding down, and no Pause came after it (a cancel is shutdown).
+        if controller.resume and controller.task is task and not task.cancelled():
             launch()
 
     @router.post("/setup")

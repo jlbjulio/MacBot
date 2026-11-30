@@ -97,6 +97,15 @@ async def test_resume_right_after_pause_restarts_the_downloads(tmp_path, monkeyp
     await pause()
     await asyncio.sleep(0.1)
     assert len(runs) == 2 and controller.task.done()
+    # Closing MacBot cancels a paused run with a resume pending: nothing starts after shutdown.
+    await start()
+    await asyncio.sleep(0.02)
+    await pause()
+    await start()
+    controller.stop.set()
+    controller.task.cancel()
+    await asyncio.sleep(0.1)
+    assert len(runs) == 3 and controller.task.done()
 
 
 def test_existing_file_is_verified_and_copied_without_network(tmp_path, monkeypatch):

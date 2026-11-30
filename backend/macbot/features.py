@@ -61,6 +61,9 @@ def feature_routes(service):
         path = service.store.directory / "artifacts" / f"voice-{identifier}-kokoro-{language}.wav"
         if not path.exists():
             async with service.work_lock:
+                # A chat deleted while this request waited for the lock must not get its recording back.
+                if not service.store.execute("SELECT 1 FROM messages WHERE id=?", (identifier,)):
+                    raise HTTPException(404, "The assistant message could not be found.")
                 await asyncio.to_thread(service.retrieval.release_models)
                 await service.runtime.unload(service.store.setting("settings", {}).get("model", "macbot-4b"))
                 await asyncio.to_thread(synthesize, rows[0]["content"], path, service.store.directory, language)

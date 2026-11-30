@@ -114,10 +114,6 @@ class Settings(BaseModel):
     language: Literal["es", "en", "auto"] = "en"
 
 
-class ModelDownload(BaseModel):
-    model: Literal["macbot-4b"]
-
-
 @app.get("/api/health")
 async def health():
     return {"status": "ok", "version": "0.6.0"}
@@ -126,17 +122,6 @@ async def health():
 @app.get("/api/models")
 async def models():
     return await runtime.models()
-
-
-@app.post("/api/models/download")
-async def start_model_download(value: ModelDownload):
-    if setup.task and not setup.task.done():
-        raise HTTPException(409, "Model preparation is already running.")
-    setup.stop.clear()
-    setup.task = asyncio.create_task(setup.run(sys.modules[__name__]))
-    tasks["setup"] = setup.task
-    setup.task.add_done_callback(lambda _: tasks.pop("setup", None))
-    return {"started": True}
 
 
 @app.get("/api/diagnostics")
