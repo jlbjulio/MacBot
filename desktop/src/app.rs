@@ -1437,26 +1437,32 @@ impl MacBot {
                     )),
             );
         }
-        let preparation = self.preparation["status"].as_str().unwrap_or_default();
-        if ["failed", "paused"].contains(&preparation) {
+        // Chat opens before the other models finish, so their downloads stay visible and pausable here.
+        let (preparation, completed, total, _) = self.setup_state();
+        let active = ["downloading", "verifying", "installing"].contains(&preparation.as_str());
+        if active || ["failed", "paused"].contains(&preparation.as_str()) {
+            let text = match preparation.as_str() {
+                "paused" => "Downloads are paused. Some features stay unavailable until you resume.".to_string(),
+                "failed" => "Some features couldn't finish preparing.".to_string(),
+                _ => format!("Preparing the other features · {:.0}%", if total > 0. { (completed / total * 100.).clamp(0., 100.) } else { 0. }),
+            };
+            let (label, path) = match preparation.as_str() {
+                "paused" => ("Resume", "/setup"),
+                "failed" => ("Retry", "/setup"),
+                _ => ("Pause", "/setup/pause"),
+            };
             notices = notices.child(
                 h_flex()
                     .justify_between()
                     .p_3()
                     .rounded_lg()
                     .bg(theme.muted)
-                    .child(div().text_sm().child(if preparation == "paused" {
-                        "Some features are paused while they download."
-                    } else {
-                        "Some features couldn't finish preparing."
-                    }))
-                    .child(Button::new("retry-setup").small().label(if preparation == "paused" { "Resume" } else { "Retry" }).on_click(
-                        cx.listener(|this, _, window, cx| {
-                            this.run(window, cx, |api| api.quick(Method::POST, "/setup"), |this, result, _, _| {
-                                this.fail(result);
-                            })
-                        }),
-                    )),
+                    .child(div().text_sm().child(text))
+                    .child(Button::new("setup-action").small().label(label).on_click(cx.listener(move |this, _, window, cx| {
+                        this.run(window, cx, move |api| api.quick(Method::POST, path), |this, result, _, _| {
+                            this.fail(result);
+                        })
+                    }))),
             );
         }
         let preparation_done = preparation == "ready";

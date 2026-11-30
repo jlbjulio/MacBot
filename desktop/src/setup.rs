@@ -13,7 +13,7 @@ fn size(value: f64) -> String {
 }
 
 impl MacBot {
-    fn setup_state(&self) -> (String, f64, f64, String) {
+    pub(crate) fn setup_state(&self) -> (String, f64, f64, String) {
         if self.engines.status == "ready" {
             let p = &self.preparation;
             (

@@ -132,14 +132,35 @@ pub fn single_instance() -> Option<Instance> {
 
 /// Brings the MacBot window that is already open to the front, so a second launch is not silent.
 fn show_running() {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE};
-    // "Zed::Window" is the class GPUI registers, which keeps a folder named MacBot from matching.
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        FindWindowExW, GetWindowThreadProcessId, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE,
+    };
+    let Ok(exe) = std::env::current_exe() else { return };
     let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    // GPUI's window class with the MacBot title, owned by this same executable: not Zed, not another portable copy.
     let (class, title) = (wide("Zed::Window"), wide("MacBot"));
     unsafe {
-        let window = FindWindowW(class.as_ptr(), title.as_ptr());
-        if window.is_null() {
-            return;
+        let mut window = std::ptr::null_mut();
+        loop {
+            window = FindWindowExW(std::ptr::null_mut(), window, class.as_ptr(), title.as_ptr());
+            if window.is_null() {
+                return;
+            }
+            let mut pid = 0;
+            GetWindowThreadProcessId(window, &mut pid);
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() {
+                continue;
+            }
+            let mut path = [0u16; 1024];
+            let mut length = path.len() as u32;
+            let named = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut length) != 0;
+            CloseHandle(process);
+            if named && std::path::PathBuf::from(String::from_utf16_lossy(&path[..length as usize])) == exe {
+                break;
+            }
         }
         if IsIconic(window) != 0 {
             ShowWindow(window, SW_RESTORE);

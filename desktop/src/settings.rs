@@ -306,17 +306,31 @@ impl MacBot {
         self.settings.working = true;
         self.settings.status.clear();
         let work = move |api: crate::api::Api| {
-            for body in bodies {
-                api.post("/mcp/servers", Some(body))?;
+            for (index, body) in bodies.iter().enumerate() {
+                if let Err(error) = api.post("/mcp/servers", Some(body.clone())) {
+                    if index == 0 {
+                        return Err(error);
+                    }
+                    // The servers before this one are saved; only the rest stays in the box, so a retry adds no duplicates.
+                    let rest: Map<String, Value> =
+                        bodies[index..].iter().map(|body| (body["name"].as_str().unwrap_or_default().to_string(), body.clone())).collect();
+                    let status = format!("{index} saved. The rest could not be saved: {error}");
+                    return Ok((status, Some(json!({ "mcpServers": rest }).to_string())));
+                }
             }
-            Ok("Connection saved. Inspect its tools, then enable it when you are ready.".to_string())
+            Ok(("Connection saved. Inspect its tools, then enable it when you are ready.".to_string(), None))
         };
         self.run(window, cx, work, |this, result, window, cx| {
             this.settings.working = false;
-            if let Some(status) = this.fail(result) {
-                // Keep the pasted text after a failure so it can be corrected.
-                this.settings.import.update(cx, |state, cx| state.set_value("", window, cx));
-                this.settings.status = status;
+            // On a full failure `fail` shows the error and the pasted text stays so it can be corrected.
+            if let Some((status, rest)) = this.fail(result) {
+                let text = rest.clone().unwrap_or_default();
+                this.settings.import.update(cx, |state, cx| state.set_value(text, window, cx));
+                if rest.is_some() {
+                    this.error = status;
+                } else {
+                    this.settings.status = status;
+                }
             }
             this.load_connections(window, cx);
         });
@@ -358,6 +372,7 @@ impl MacBot {
     fn remove(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
         // The confirmed chat, never whichever chat happens to be open when the request leaves.
         let active = self.settings.confirm_delete.clone();
+        let deleted = active.clone();
         self.settings.working = true;
         self.run(
             window,
@@ -367,7 +382,7 @@ impl MacBot {
                 (false, Some(chat)) => api.json(Method::DELETE, &format!("/chats/{chat}"), None),
                 (false, None) => Ok(Value::Null),
             },
-            |this, result, window, cx| {
+            move |this, result, window, cx| {
                 this.settings.working = false;
                 if this.fail(result).is_none() {
                     return;
@@ -375,6 +390,10 @@ impl MacBot {
                 this.settings.open = false;
                 this.settings.confirm_delete = None;
                 this.settings.erase.update(cx, |state, cx| state.set_value("", window, cx));
+                if !all && this.active != deleted {
+                    // Another conversation was opened meanwhile; keep it on screen.
+                    return this.refresh(window, cx);
+                }
                 // Drop in-memory copies of deleted images and recordings too.
                 this.images.clear();
                 this.sounds.clear();
