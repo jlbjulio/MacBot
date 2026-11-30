@@ -25,7 +25,7 @@ for distribution in importlib.metadata.distributions(path=[str(Path(sys.executab
                      "license_files": [str(file) for file in (distribution.files or []) if "license" in str(file).lower() or "copying" in str(file).lower()]})
 metadata = json.loads(subprocess.run(
     ["cargo", "metadata", "--format-version", "1", "--locked", "--manifest-path", str(root / "desktop/Cargo.toml")],
-    check=True, capture_output=True, text=True).stdout)
+    check=True, capture_output=True, encoding="utf-8").stdout)
 desktop = [{"package": crate["name"], "version": crate["version"], "license": crate.get("license") or "See crate notices",
             "source": crate.get("repository") or f"https://crates.io/crates/{crate['name']}"}
            for crate in metadata["packages"] if crate.get("source")]

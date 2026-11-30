@@ -42,7 +42,54 @@ pub struct SettingsPanel {
     status: String,
     working: bool,
     saving: bool,
-    confirm_delete: bool,
+    /// The conversation the user asked to delete; the prompt hides if another one is opened.
+    confirm_delete: Option<String>,
+}
+
+/// Turns a pasted MCP config (one server, or `{"mcpServers": {...}}`) into disabled, untrusted connections.
+fn import_bodies(raw: &str) -> Result<Vec<Value>, String> {
+    let invalid = || "Paste a JSON object with your MCP connection: a \"command\" or a \"url\" for each server.".to_string();
+    let value: Value = serde_json::from_str(raw).map_err(|_| invalid())?;
+    let servers: Vec<(Option<&String>, &Value)> = match value.get("mcpServers") {
+        Some(Value::Object(servers)) if !servers.is_empty() => servers.iter().map(|(name, config)| (Some(name), config)).collect(),
+        Some(_) => return Err(invalid()),
+        None => vec![(None, &value)],
+    };
+    servers
+        .into_iter()
+        .map(|(name, config)| {
+            let Value::Object(config) = config else { return Err(invalid()) };
+            if !config.get("url").is_some_and(Value::is_string) && !config.get("command").is_some_and(Value::is_string) {
+                return Err(invalid());
+            }
+            let mut config = config.clone();
+            let http = config.get("url").is_some_and(Value::is_string);
+            config.insert("transport".into(), json!(if http { "http" } else { "stdio" }));
+            config.insert("enabled".into(), json!(false));
+            config.insert("trusted".into(), json!(false));
+            if let Some(name) = name {
+                config.insert("name".into(), json!(name));
+            }
+            Ok(Value::Object(config))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::import_bodies;
+
+    #[test]
+    fn imports_reject_servers_that_are_not_objects() {
+        assert!(import_bodies(r#"{"mcpServers":{"broken":"server.exe"}}"#).is_err());
+        assert!(import_bodies(r#"{"mcpServers":{}}"#).is_err());
+        assert!(import_bodies(r#"{"name":"no address"}"#).is_err());
+        assert!(import_bodies("[1]").is_err());
+        let bodies = import_bodies(r#"{"mcpServers":{"Tools":{"command":"tools.exe"},"Web":{"url":"https://x.test/mcp"}}}"#).unwrap();
+        assert_eq!(bodies.len(), 2);
+        assert!(bodies.iter().all(|body| body["enabled"] == false && body["trusted"] == false));
+        assert!(bodies.iter().any(|body| body["name"] == "Web" && body["transport"] == "http"));
+    }
 }
 
 fn select(items: &[(&'static str, &str)], window: &mut Window, cx: &mut Context<MacBot>) -> ChoiceSelect {
@@ -116,7 +163,7 @@ impl SettingsPanel {
             status: String::new(),
             working: false,
             saving: false,
-            confirm_delete: false,
+            confirm_delete: None,
         }
     }
 }
@@ -134,7 +181,7 @@ impl MacBot {
         pick(&panel.whisper, &WHISPER, whisper, window, cx);
         pick(&panel.language, &LANGUAGE, config["language"].as_str().unwrap_or("en"), window, cx);
         self.settings.open = true;
-        self.settings.confirm_delete = false;
+        self.settings.confirm_delete = None;
         self.load_connections(window, cx);
         self.run(window, cx, |api| api.get("/privacy"), |this, result, _, _| {
             if let Some(privacy) = this.fail(result) {
@@ -249,33 +296,29 @@ impl MacBot {
     }
 
     fn import_connection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let raw = self.settings.import.read(cx).value().to_string();
-        let value: Value = match serde_json::from_str(&raw) {
-            Ok(Value::Object(value)) => Value::Object(value),
-            _ => {
-                self.error = "Paste a JSON object with your MCP connection.".into();
+        let bodies = match import_bodies(&self.settings.import.read(cx).value()) {
+            Ok(bodies) => bodies,
+            Err(error) => {
+                self.error = error;
                 return cx.notify();
             }
         };
-        let prepare = |mut config: Value, name: Option<&str>| {
-            config["transport"] = json!(if config["url"].is_string() { "http" } else { "stdio" });
-            config["enabled"] = json!(false);
-            config["trusted"] = json!(false);
-            if let Some(name) = name {
-                config["name"] = json!(name);
-            }
-            config
-        };
-        let bodies: Vec<Value> = match value["mcpServers"].as_object() {
-            Some(servers) => servers.iter().map(|(name, config)| prepare(config.clone(), Some(name))).collect(),
-            None => vec![prepare(value, None)],
-        };
-        self.settings.import.update(cx, |state, cx| state.set_value("", window, cx));
-        self.connection_action(window, cx, move |api| {
+        self.settings.working = true;
+        self.settings.status.clear();
+        let work = move |api: crate::api::Api| {
             for body in bodies {
                 api.post("/mcp/servers", Some(body))?;
             }
-            Ok("Connection saved. Inspect its tools, then enable it when you are ready.".into())
+            Ok("Connection saved. Inspect its tools, then enable it when you are ready.".to_string())
+        };
+        self.run(window, cx, work, |this, result, window, cx| {
+            this.settings.working = false;
+            if let Some(status) = this.fail(result) {
+                // Keep the pasted text after a failure so it can be corrected.
+                this.settings.import.update(cx, |state, cx| state.set_value("", window, cx));
+                this.settings.status = status;
+            }
+            this.load_connections(window, cx);
         });
     }
 
@@ -303,7 +346,9 @@ impl MacBot {
 
     fn set_theme(&mut self, theme: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.theme = theme.to_string();
-        if let Err(error) = std::fs::write(&self.settings.theme_file, theme) {
+        let file = &self.settings.theme_file;
+        // The data folder may not exist yet while the backend is still starting for the first time.
+        if let Err(error) = file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(file, theme)) {
             self.error = format!("Your theme choice could not be saved: {error}");
         }
         self.apply_theme(window, cx);
@@ -311,7 +356,8 @@ impl MacBot {
 
     /// Deletes the current chat or the whole workspace, then starts clean.
     fn remove(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let active = self.active.clone();
+        // The confirmed chat, never whichever chat happens to be open when the request leaves.
+        let active = self.settings.confirm_delete.clone();
         self.settings.working = true;
         self.run(
             window,
@@ -327,7 +373,7 @@ impl MacBot {
                     return;
                 }
                 this.settings.open = false;
-                this.settings.confirm_delete = false;
+                this.settings.confirm_delete = None;
                 this.settings.erase.update(cx, |state, cx| state.set_value("", window, cx));
                 // Drop in-memory copies of deleted images and recordings too.
                 this.images.clear();
@@ -542,8 +588,8 @@ impl MacBot {
                     cx.write_to_clipboard(ClipboardItem::new_string(directory.clone()))
                 }));
         }
-        if self.active.is_some() {
-            section = section.child(if panel.confirm_delete {
+        if let Some(active) = self.active.clone() {
+            section = section.child(if panel.confirm_delete.as_ref() == Some(&active) {
                 v_flex()
                     .gap_2()
                     .child(div().text_sm().child(
@@ -556,14 +602,14 @@ impl MacBot {
                                 cx.listener(|this, _, window, cx| this.remove(false, window, cx)),
                             ))
                             .child(Button::new("keep-chat").small().label("Keep it").on_click(cx.listener(|this, _, _, cx| {
-                                this.settings.confirm_delete = false;
+                                this.settings.confirm_delete = None;
                                 cx.notify();
                             }))),
                     )
             } else {
                 v_flex().child(Button::new("delete-chat").small().outline().label("Delete current conversation").on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.settings.confirm_delete = true;
+                    move |this, _, _, cx| {
+                        this.settings.confirm_delete = Some(active.clone());
                         cx.notify();
                     },
                 )))

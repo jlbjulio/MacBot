@@ -46,7 +46,7 @@ fn main() {
         }
         return;
     }
-    // A second launch on the same workspace would fight over its database, so it just exits.
+    // A second launch on the same workspace would fight over its database, so it shows the open window and exits.
     let Some(_instance) = runtime::single_instance() else { return };
     let data = match runtime::data_directory() {
         Ok(data) => data,

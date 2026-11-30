@@ -342,7 +342,7 @@ async def upload(file: UploadFile = File()):
         suffix = Path(name).suffix.lower()
         from .native_assets import fingerprint
         settings = store.setting("settings", {"language": "en"})
-        parser_version = f"macbot-0.4-fulltext-1-{fingerprint('ocr')}-{settings.get('language', 'en')}-{settings.get('whisper_model', 'small')}"
+        parser_version = f"macbot-0.4-fulltext-1-{fingerprint('ocr')}-{settings.get('language', 'en')}-{whisper_choice(settings)}"
         details = {"sha256": __import__("hashlib").sha256(content).hexdigest(), "parser_version": parser_version}
         candidates = store.execute("SELECT u.*, d.data FROM uploads u JOIN upload_details d ON d.upload_id=u.id "
             "JOIN index_state i ON i.upload_id=u.id WHERE i.chunks>0 AND i.error='' "
@@ -423,12 +423,17 @@ async def original_upload(upload_id: str):
     return FileResponse(path, filename=rows[0]["name"])
 
 
+def whisper_choice(config):
+    # "base" is a setting saved by MacBot 0.5 and earlier; the prepared offline model is now "small".
+    selected = config.get("whisper_model", "small")
+    return "small" if selected == "base" else selected
+
+
 def transcribe_audio(path, config):
     global voice_model
     from faster_whisper import WhisperModel
 
-    # "base" is a setting saved by MacBot 0.5 and earlier; the prepared offline model is now "small".
-    selected = "small" if config.get("whisper_model", "small") == "base" else config.get("whisper_model", "small")
+    selected = whisper_choice(config)
     if voice_model is None or voice_model[0] != selected:
         from .assets import prepare_asset
         model_path = str(prepare_asset(store.directory, "whisper")) if selected == "small" else selected

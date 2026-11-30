@@ -123,9 +123,28 @@ pub fn single_instance() -> Option<Instance> {
         }
         if windows_sys::Win32::Foundation::GetLastError() == windows_sys::Win32::Foundation::ERROR_ALREADY_EXISTS {
             windows_sys::Win32::Foundation::CloseHandle(handle);
+            show_running();
             return None;
         }
         Some(Instance(handle))
+    }
+}
+
+/// Brings the MacBot window that is already open to the front, so a second launch is not silent.
+fn show_running() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE};
+    // "Zed::Window" is the class GPUI registers, which keeps a folder named MacBot from matching.
+    let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let (class, title) = (wide("Zed::Window"), wide("MacBot"));
+    unsafe {
+        let window = FindWindowW(class.as_ptr(), title.as_ptr());
+        if window.is_null() {
+            return;
+        }
+        if IsIconic(window) != 0 {
+            ShowWindow(window, SW_RESTORE);
+        }
+        SetForegroundWindow(window);
     }
 }
 

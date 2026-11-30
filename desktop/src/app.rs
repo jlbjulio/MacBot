@@ -421,8 +421,8 @@ impl MacBot {
                 }
             });
         }
-        let essentials_ready = ESSENTIAL_MODELS.iter().all(|id| self.model_ready(id));
-        if !self.workspace_ready && status == "ready" && essentials_ready {
+        // Chat is enough to start; the other features unlock one by one and show "Preparing" until then.
+        if !self.workspace_ready && self.model_ready("chat") {
             self.workspace_ready = true;
             self.refresh(window, cx);
             self.composer.update(cx, |state, cx| state.focus(window, cx));
@@ -914,14 +914,14 @@ impl MacBot {
 
     fn play(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(bytes) = self.sounds.get(&key).cloned() else { return };
-        if let Err(error) = self.speaker.play(bytes) {
+        if let Err(error) = self.speaker.play(key, bytes) {
             self.error = error;
             return;
         }
         // Redraw when playback ends so the Stop button turns back into Play.
         cx.spawn_in(window, async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_millis(300)).await;
-            let Ok(playing) = this.update(cx, |this, _| this.speaker.playing()) else { break };
+            let Ok(playing) = this.update(cx, |this, _| this.speaker.playing().is_some()) else { break };
             if !playing {
                 this.update(cx, |_, cx| cx.notify()).ok();
                 break;
@@ -931,7 +931,7 @@ impl MacBot {
     }
 
     fn toggle_sound(&mut self, key: String, path: String, method: Method, window: &mut Window, cx: &mut Context<Self>) {
-        if self.speaker.playing() {
+        if self.speaker.playing() == Some(key.as_str()) {
             self.speaker.stop();
             return;
         }
@@ -1177,7 +1177,7 @@ impl MacBot {
         let mut actions = h_flex().gap_2();
         if artifact.kind == "audio" {
             let key = format!("artifact-{id}");
-            let playing = self.sounds.contains_key(&key) && self.speaker.playing();
+            let playing = self.speaker.playing() == Some(key.as_str());
             let path = format!("/artifacts/{id}");
             actions = actions.child(
                 Button::new(SharedString::from(format!("play-{id}")))
@@ -1223,7 +1223,7 @@ impl MacBot {
         let id = message.id.clone();
         let voice = format!("voice-{id}");
         let has_voice = self.sounds.contains_key(&voice);
-        let playing = has_voice && self.speaker.playing();
+        let playing = self.speaker.playing() == Some(voice.as_str());
         let voice_ready = self.ready("read_aloud");
         let mut column = v_flex()
             .flex_1()
@@ -1437,7 +1437,29 @@ impl MacBot {
                     )),
             );
         }
-        let preparation_done = self.preparation["status"] == "ready";
+        let preparation = self.preparation["status"].as_str().unwrap_or_default();
+        if ["failed", "paused"].contains(&preparation) {
+            notices = notices.child(
+                h_flex()
+                    .justify_between()
+                    .p_3()
+                    .rounded_lg()
+                    .bg(theme.muted)
+                    .child(div().text_sm().child(if preparation == "paused" {
+                        "Some features are paused while they download."
+                    } else {
+                        "Some features couldn't finish preparing."
+                    }))
+                    .child(Button::new("retry-setup").small().label(if preparation == "paused" { "Resume" } else { "Retry" }).on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.run(window, cx, |api| api.quick(Method::POST, "/setup"), |this, result, _, _| {
+                                this.fail(result);
+                            })
+                        }),
+                    )),
+            );
+        }
+        let preparation_done = preparation == "ready";
         if !has_conversation && self.connected && !self.model_installed() && preparation_done {
             notices = notices.child(
                 h_flex()

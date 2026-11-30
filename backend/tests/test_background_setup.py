@@ -85,9 +85,10 @@ def test_hugging_face_cache_reuse_uses_exact_pinned_revision(tmp_path, monkeypat
     source = tmp_path / "cache.bin"
     data = b"verified existing voice"
     source.write_bytes(data)
-    item = SimpleNamespace(rfilename=setup.VOICE_FILES[0], size=len(data),
-                           lfs=SimpleNamespace(sha256=hashlib.sha256(data).hexdigest()), blob_id=None)
-    monkeypatch.setattr(hub, "HfApi", lambda: SimpleNamespace(model_info=lambda *args, **kwargs: SimpleNamespace(siblings=[item])))
+    items = [SimpleNamespace(rfilename=name, size=len(data),
+                             lfs=SimpleNamespace(sha256=hashlib.sha256(data).hexdigest()), blob_id=None)
+             for name in setup.VOICE_FILES]
+    monkeypatch.setattr(hub, "HfApi", lambda: SimpleNamespace(model_info=lambda *args, **kwargs: SimpleNamespace(siblings=items)))
     revisions = []
     def cached(repo, filename, *, revision, cache_dir):
         revisions.append(revision)
@@ -97,6 +98,16 @@ def test_hugging_face_cache_reuse_uses_exact_pinned_revision(tmp_path, monkeypat
     setup.download_asset(tmp_path, "voice")
     assert revisions and set(revisions) == {setup.MODELS["voice"][1]}
     assert setup.asset_ready(tmp_path, "voice")
+
+
+def test_voice_listing_without_both_kokoro_files_is_rejected(tmp_path, monkeypatch):
+    import huggingface_hub as hub
+    item = SimpleNamespace(rfilename=setup.VOICE_FILES[0], size=1, lfs=SimpleNamespace(sha256="0" * 64), blob_id=None)
+    monkeypatch.setattr(hub, "HfApi", lambda: SimpleNamespace(model_info=lambda *args, **kwargs: SimpleNamespace(siblings=[item])))
+    monkeypatch.setattr(setup.httpx, "Client", lambda **kwargs: pytest.fail("An incomplete voice must not download"))
+    with pytest.raises(ValueError, match="voice files"):
+        setup.download_asset(tmp_path, "voice")
+    assert not setup.asset_ready(tmp_path, "voice")
 
 
 async def test_portable_metadata_remains_available_during_preparation(monkeypatch):

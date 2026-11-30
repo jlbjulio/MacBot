@@ -43,6 +43,8 @@ def asset_ready(directory, name):
         value = json.loads(marker.read_text(encoding="utf-8"))
         if value["revision"] != MODELS[name][1] or value.get("repo") != MODELS[name][0]:
             return False
+        if name == "voice" and not {item["path"] for item in value.get("files", [])} >= set(VOICE_FILES):
+            return False
         if value.get("files"):
             return all((target / item["path"]).resolve().is_relative_to(target.resolve())
                        and (target / item["path"]).is_file() and (target / item["path"]).stat().st_size == item["size"]
@@ -151,6 +153,8 @@ def download_asset(directory, name, progress=lambda *args: None, stop=None, reus
              name == "voice" and item.rfilename in patterns]
     if not files:
         raise ValueError("The pinned model revision has no downloadable files.")
+    if name == "voice" and {item.rfilename for item in files} != set(VOICE_FILES):
+        raise ValueError("The pinned voice revision is missing required voice files.")
     target = directory / "models" / name
     total, finished, recorded = sum(item.size or 0 for item in files), 0, []
     if shutil.disk_usage(directory).free < total + 512 * 1024**2:

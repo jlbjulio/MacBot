@@ -274,7 +274,9 @@ def write_deck(value, path):
 
 
 SPANISH_WORDS = {"el", "la", "los", "las", "de", "del", "al", "que", "y", "en", "un", "una", "es", "son", "está", "por", "para",
-                 "con", "sin", "se", "su", "sus", "tu", "tus", "lo", "como", "pero", "más", "este", "esta", "soy", "puedo"}
+                 "con", "sin", "se", "su", "sus", "tu", "tus", "lo", "como", "pero", "más", "este", "esta", "soy", "puedo",
+                 "hola", "gracias", "hasta", "pronto", "adiós", "sí", "buenos", "buenas", "días", "tardes", "noches",
+                 "bien", "muy", "gusto", "también", "aquí", "hoy", "claro", "vale", "listo", "perfecto"}
 ENGLISH_WORDS = {"the", "of", "and", "to", "in", "is", "that", "for", "it", "with", "as", "on", "be", "this", "are", "you",
                  "not", "or", "by", "can", "your", "i", "am", "my"}
 

@@ -168,3 +168,9 @@ def test_downloadable_artifacts_open_with_content(tmp_path, fmt):
         assert "Contenido comprobable" in extract(path.name, path.read_bytes())[1]
     else:
         assert "Contenido comprobable" in path.read_text(encoding="utf-8")
+
+
+def test_saved_base_whisper_setting_keys_uploads_as_small():
+    # The upload cache key and the transcriber must agree, or old "base" transcripts are reused.
+    assert module.whisper_choice({"whisper_model": "base"}) == "small"
+    assert module.whisper_choice({}) == "small" and module.whisper_choice({"whisper_model": "tiny"}) == "tiny"

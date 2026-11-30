@@ -34,7 +34,7 @@ Long documents are read page by page and indexed in batches. Extraction keeps th
 
 Images use Baidu's **ERNIE-Image Turbo** (Apache 2.0, commercial use allowed) in eight steps. PCs with 16 GB of RAM and an 8 GB NVIDIA GPU get the higher-precision model at 1024 pixels; other PCs use a smaller one at 768 pixels. Exports go up to 2048 pixels; larger exports may be resized. For a transparent PNG or WebP, MacBot renders the subject on a plain background and removes it; busy backgrounds stay opaque. Spoken replies use a natural Spanish or English voice that matches the reply. Review generated content before using it.
 
-Updating from 0.4.x downloads the new image and file-reading models once (about 9.3 GB, or 11 GB on the larger image profile) and overwrites the previous ones in place. Updating from 0.5.x downloads the new voice, dictation, evidence-review and document-ranking models once; your conversations and other models stay as they are.
+Updating from 0.4.x downloads the new image and file-reading models once (about 9.3 GB, or 11 GB on the larger image profile) and overwrites the previous ones in place.
 
 ## Your workspace
 
