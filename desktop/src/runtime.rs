@@ -144,6 +144,35 @@ pub fn single_instance() -> Option<Instance> {
     }
 }
 
+/// The processes listening on this IPv4 TCP port, from Windows' own table.
+fn listening_pids(port: u16) -> Vec<u32> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
+    };
+    const AF_INET: u32 = 2;
+    // The table grows between the size query and the read when a socket opens; retry with the new size.
+    for _ in 0..4 {
+        let mut size = 0u32;
+        unsafe { GetExtendedTcpTable(std::ptr::null_mut(), &mut size, 0, AF_INET, TCP_TABLE_OWNER_PID_LISTENER, 0) };
+        // u32 elements keep the buffer aligned for the table's u32 fields.
+        let mut buffer = vec![0u32; (size as usize).div_ceil(4).max(1)];
+        let status =
+            unsafe { GetExtendedTcpTable(buffer.as_mut_ptr().cast(), &mut size, 0, AF_INET, TCP_TABLE_OWNER_PID_LISTENER, 0) };
+        if status != 0 {
+            continue;
+        }
+        // Layout: an entry count, then the rows.
+        let count = buffer[0] as usize;
+        let rows = unsafe { std::slice::from_raw_parts(buffer.as_ptr().add(1).cast::<MIB_TCPROW_OWNER_PID>(), count) };
+        return rows
+            .iter()
+            .filter(|row| u16::from_be(row.dwLocalPort as u16) == port)
+            .map(|row| row.dwOwningPid)
+            .collect();
+    }
+    Vec::new()
+}
+
 /// Brings the open MacBot window forward on a second launch: the window of the process that holds this workspace
 /// (its id from `instance.pid`). A holder that is a running MacBot (any copy) but has no window yet gets nothing,
 /// rather than another workspace's window. Only when the file is missing or names no running MacBot, the only window
@@ -265,7 +294,9 @@ impl Runtime {
         // The backend binds a free port itself and writes it here, so no other program can take it in between.
         let port_file = directory.join("logs/backend.port");
         match fs::remove_file(&port_file) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.to_string()),
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("MacBot could not reset {} ({error}). Close other copies of MacBot and try again.", port_file.display()))
+            }
             _ => {}
         }
         let token = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
@@ -304,7 +335,6 @@ impl Runtime {
         let child = spawn_hidden(&mut command).map_err(|e| format!("The local workspace could not start: {e}"))?;
         let pid = child.id();
         self.register_child(child)?;
-        let mut base_url = None;
         let start = Instant::now();
         // Cold initialization of the local AI libraries exceeded 55 seconds during native QA.
         while start.elapsed() < Duration::from_secs(180) {
@@ -325,16 +355,13 @@ impl Runtime {
                     directory.join("logs/backend.log").display()
                 ));
             }
-            if base_url.is_none() {
-                // The file is renamed into place whole, so it is either missing or complete.
-                base_url = fs::read_to_string(&port_file)
-                    .ok()
-                    .and_then(|text| text.trim().parse::<u16>().ok())
-                    .map(|port| format!("http://127.0.0.1:{port}/api"));
-            }
-            if let Some(url) = &base_url {
-                if client.get(format!("{url}/health")).bearer_auth(&token).send().is_ok_and(|r| r.status().is_success()) {
-                    return Ok(Connection { base_url: url.clone(), token });
+            // Read on every try (the file is renamed into place whole), and send the token only to a port the backend
+            // this app started holds alone: a file planted by another program can't redirect it.
+            let port = fs::read_to_string(&port_file).ok().and_then(|text| text.trim().parse::<u16>().ok());
+            if let Some(port) = port.filter(|&port| listening_pids(port) == [pid]) {
+                let base_url = format!("http://127.0.0.1:{port}/api");
+                if client.get(format!("{base_url}/health")).bearer_auth(&token).send().is_ok_and(|r| r.status().is_success()) {
+                    return Ok(Connection { base_url, token });
                 }
             }
             std::thread::sleep(Duration::from_millis(250));
@@ -485,7 +512,16 @@ pub fn begin_startup(runtime: &Arc<Runtime>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{lock_name, loopback};
+    use super::{listening_pids, lock_name, loopback};
+
+    #[test]
+    fn a_port_belongs_to_the_process_listening_on_it() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert_eq!(listening_pids(port), [std::process::id()]);
+        drop(listener);
+        assert!(listening_pids(port).is_empty());
+    }
 
     #[test]
     fn one_workspace_folder_has_one_lock_whatever_its_spelling() {

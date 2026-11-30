@@ -20,6 +20,15 @@ def configure_stdio():
             channel.reconfigure(encoding="utf-8")
 
 
+def port_owned_by(port, pid):
+    """True when `pid` alone listens on this local TCP port, so the engine key never reaches another program that took
+    the port between choosing it and the engine starting."""
+    import psutil
+    owners = {connection.pid for connection in psutil.net_connections(kind="tcp")
+              if connection.status == psutil.CONN_LISTEN and connection.laddr and connection.laddr.port == port}
+    return owners == {pid}
+
+
 def engine_path():
     if os.environ.get("MACBOT_LLAMA_SERVER"):
         return Path(os.environ["MACBOT_LLAMA_SERVER"])
@@ -155,7 +164,8 @@ def main():
                 ready = False
                 while time.monotonic() < deadline and server.poll() is None:
                     try:
-                        if client.get("/health", timeout=2).status_code == 200:
+                        # If another program holds the port, the engine can't bind it and exits; until then, no key.
+                        if port_owned_by(port, server.pid) and client.get("/health", timeout=2).status_code == 200:
                             ready = True
                             break
                     except httpx.HTTPError:

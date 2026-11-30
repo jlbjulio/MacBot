@@ -7,6 +7,24 @@ import pytest
 from macbot.inference import completion_body
 
 
+def test_the_engine_key_only_goes_to_a_port_its_own_server_holds():
+    import os
+    import socket
+
+    from macbot.inference import port_owned_by
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        assert port_owned_by(port, os.getpid())
+        # Another process on that port (here: any pid but ours) never gets the key.
+        assert not port_owned_by(port, os.getpid() + 1)
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        free = probe.getsockname()[1]
+    assert not port_owned_by(free, os.getpid())
+
+
 def test_thinking_budgets_and_schema_remain_separate_from_answer_budget():
     schema = {"type": "object", "properties": {"title": {"type": "string"}}, "required": ["title"]}
     for level, budget in (("low", 128), ("medium", 256), ("high", 512)):

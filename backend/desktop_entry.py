@@ -44,7 +44,8 @@ def main():
     from macbot.api import app
 
     sockets = [listen(args.port_file)] if args.port_file else None
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=args.port, log_level="info"))
+    # Port 0 with a socket makes uvicorn log the port it really serves on.
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0 if sockets else args.port, log_level="info"))
     if args.parent_watch:
 
         def watch():

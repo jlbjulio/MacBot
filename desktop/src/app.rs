@@ -956,12 +956,14 @@ impl MacBot {
         }
         self.preparing_voice.insert(key.clone());
         let language = self.config["language"].clone();
+        let request = (path.clone(), method.clone());
         self.run(window, cx, move |api| api.bytes(method, &path), move |this, result, window, cx| {
             this.preparing_voice.remove(&key);
             let Some(bytes) = this.fail(result) else { return };
-            // The language changed while this recording was made: its voice may be the old one, so don't keep it.
+            // The language changed while this recording was made: its voice may be the old one, so ask again.
             if key.starts_with("voice-") && this.config["language"] != language {
-                return cx.notify();
+                let (path, method) = request;
+                return this.toggle_sound(key, path, method, window, cx);
             }
             this.sounds.insert(key.clone(), bytes);
             this.play(key, window, cx);
