@@ -308,7 +308,10 @@ def setup_routes(service):
     @router.post("/setup")
     async def start():
         if controller.task and not controller.task.done():
-            return controller.status()
+            if not controller.stop.is_set():
+                return controller.status()
+            # Resume right after Pause: let the paused task wind down, then start again.
+            await asyncio.wait([controller.task])
         if controller.status()["status"] == "ready":
             return controller.status()
         controller.stop.clear()

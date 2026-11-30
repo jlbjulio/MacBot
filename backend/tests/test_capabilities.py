@@ -63,6 +63,10 @@ def test_saved_credentials_never_follow_a_connection_to_a_new_address():
         restore_masked(previous, moved)
     typed = {**moved, "headers": {"Authorization": "Bearer new"}}
     assert restore_masked(previous, typed)["headers"]["Authorization"] == "Bearer new"
+    local = {"transport": "stdio", "command": "npx", "args": ["-y", "@vendor/mcp"], "cwd": "", "env": {"API_KEY": "sealed"}, "headers": {}}
+    other_package = {**local, "args": ["-y", "other-package"], "env": {"API_KEY": "••••••"}}
+    with pytest.raises(ValueError, match="Enter the credentials again"):
+        restore_masked(local, other_package)
 
 
 async def test_real_workspace_mcp_is_scoped_and_replay_safe(tmp_path):

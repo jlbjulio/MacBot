@@ -109,7 +109,12 @@ impl Drop for Instance {
     }
 }
 fn loopback(url: &str) -> bool {
-    ["http://127.0.0.1:", "http://localhost:"].iter().any(|host| url.to_ascii_lowercase().starts_with(host))
+    reqwest::Url::parse(url).is_ok_and(|url| {
+        url.scheme() == "http"
+            && url.username().is_empty()
+            && url.password().is_none()
+            && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
+    })
 }
 
 /// The mutex name for a workspace folder; every spelling of one folder (relative, `\.`, case) gives the same name.
@@ -121,7 +126,10 @@ fn lock_name(folder: &Path) -> String {
 }
 
 pub fn single_instance() -> Option<Instance> {
-    let name: Vec<u16> = lock_name(&data_directory().unwrap_or_default()).encode_utf16().chain(Some(0)).collect();
+    let folder = data_directory().unwrap_or_default();
+    let name: Vec<u16> = lock_name(&folder).encode_utf16().chain(Some(0)).collect();
+    // The holder of the lock leaves its process id in the workspace, so a second launch knows whose window to raise.
+    let owner = folder.join("instance.pid");
     unsafe {
         let handle = windows_sys::Win32::System::Threading::CreateMutexW(std::ptr::null(), 0, name.as_ptr());
         if handle.is_null() {
@@ -129,23 +137,23 @@ pub fn single_instance() -> Option<Instance> {
         }
         if windows_sys::Win32::Foundation::GetLastError() == windows_sys::Win32::Foundation::ERROR_ALREADY_EXISTS {
             windows_sys::Win32::Foundation::CloseHandle(handle);
-            show_running();
+            if let Some(pid) = fs::read_to_string(&owner).ok().and_then(|text| text.trim().parse().ok()) {
+                show_running(pid);
+            }
             return None;
         }
+        fs::write(&owner, std::process::id().to_string()).ok();
         Some(Instance(handle))
     }
 }
 
-/// Brings the MacBot window that is already open to the front, so a second launch is not silent.
-fn show_running() {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+/// Brings the window of the MacBot process that holds this workspace to the front, so a second launch is not silent.
+fn show_running(pid: u32) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         FindWindowExW, GetWindowThreadProcessId, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE,
     };
-    let Ok(exe) = std::env::current_exe() else { return };
     let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-    // GPUI's window class with the MacBot title, owned by this same executable: not Zed, not another portable copy.
+    // GPUI's window class with the MacBot title, owned by the process that holds the lock (not Zed, not another copy).
     let (class, title) = (wide("Zed::Window"), wide("MacBot"));
     unsafe {
         let mut window = std::ptr::null_mut();
@@ -154,17 +162,9 @@ fn show_running() {
             if window.is_null() {
                 return;
             }
-            let mut pid = 0;
-            GetWindowThreadProcessId(window, &mut pid);
-            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if process.is_null() {
-                continue;
-            }
-            let mut path = [0u16; 1024];
-            let mut length = path.len() as u32;
-            let named = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut length) != 0;
-            CloseHandle(process);
-            if named && std::path::PathBuf::from(String::from_utf16_lossy(&path[..length as usize])) == exe {
+            let mut owner = 0;
+            GetWindowThreadProcessId(window, &mut owner);
+            if owner == pid {
                 break;
             }
         }
@@ -467,5 +467,6 @@ mod tests {
     fn the_development_override_only_reaches_this_pc() {
         assert!(loopback("http://127.0.0.1:8765/api") && loopback("http://localhost:9000/api"));
         assert!(!loopback("http://example.com/api") && !loopback("http://127.0.0.1.example.com/api"));
+        assert!(!loopback("http://127.0.0.1:8765@attacker.example/api") && !loopback("https://localhost:9000/api"));
     }
 }

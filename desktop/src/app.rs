@@ -215,7 +215,7 @@ pub struct MacBot {
     pub(crate) chats: Vec<Chat>,
     pub(crate) active: Option<String>,
     /// The conversation being opened; sending waits until it arrives.
-    selecting: Option<String>,
+    pub(crate) selecting: Option<String>,
     pub(crate) messages: Vec<Message>,
     pub(crate) config: Value,
     pub(crate) models: Value,
@@ -413,16 +413,17 @@ impl MacBot {
                 return String::new();
             }
         };
-        self.setup_error.clear();
         self.preparation = value;
         let status = self.preparation["status"].as_str().unwrap_or_default().to_string();
+        // A failed start leaves the backend "waiting"; its error stays on screen beside Start until a start works.
+        if status != "waiting" {
+            self.setup_error.clear();
+        }
         if status == "waiting" && !self.setup_started {
             self.setup_started = true;
             self.run(window, cx, |api| api.quick(Method::POST, "/setup"), |this, result, _, _| {
                 if let Err(error) = result {
                     this.setup_error = error;
-                    // The backend still says "waiting", so the next poll tries again.
-                    this.setup_started = false;
                 }
             });
         }
@@ -1453,31 +1454,37 @@ impl MacBot {
             );
         }
         // Chat opens before the other models finish, so their downloads stay visible and pausable here.
-        let (preparation, completed, total, _) = self.setup_state();
+        let (preparation, completed, total, reason) = self.setup_state();
+        let reason = if self.setup_error.is_empty() { reason } else { self.setup_error.clone() };
         let active = ["downloading", "verifying", "installing"].contains(&preparation.as_str());
-        if active || ["failed", "paused"].contains(&preparation.as_str()) {
+        if active || ["failed", "paused", "waiting"].contains(&preparation.as_str()) {
             let text = match preparation.as_str() {
                 "paused" => "Downloads are paused. Some features stay unavailable until you resume.".to_string(),
-                "failed" => "Some features couldn't finish preparing.".to_string(),
+                "failed" | "waiting" if !reason.is_empty() => format!("Some features couldn't finish preparing: {reason}"),
+                "failed" | "waiting" => "Some features haven't finished preparing.".to_string(),
                 _ => format!("Preparing the other features · {:.0}%", if total > 0. { (completed / total * 100.).clamp(0., 100.) } else { 0. }),
             };
-            let (label, path) = match preparation.as_str() {
-                "paused" => ("Resume", "/setup"),
-                "failed" => ("Retry", "/setup"),
-                _ => ("Pause", "/setup/pause"),
+            let label = match preparation.as_str() {
+                "paused" => "Resume",
+                "failed" | "waiting" => "Retry",
+                _ => "Pause",
             };
             notices = notices.child(
                 h_flex()
                     .justify_between()
+                    .gap_2()
                     .p_3()
                     .rounded_lg()
                     .bg(theme.muted)
                     .child(div().text_sm().child(text))
-                    .child(Button::new("setup-action").small().label(label).on_click(cx.listener(move |this, _, window, cx| {
-                        this.run(window, cx, move |api| api.quick(Method::POST, path), |this, result, _, _| {
-                            this.fail(result);
-                        })
-                    }))),
+                    .child(
+                        Button::new("setup-action")
+                            .small()
+                            .label(label)
+                            .loading(self.setup_pending)
+                            .disabled(self.setup_pending)
+                            .on_click(cx.listener(|this, _, window, cx| this.toggle_download(window, cx))),
+                    ),
             );
         }
         let preparation_done = preparation == "ready";

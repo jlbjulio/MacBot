@@ -14,6 +14,7 @@ def test_read_aloud_picks_the_reply_language():
     assert speech_language("Hola, gracias. Hasta pronto.") == "es"
     assert speech_language("Madrid tiene aproximadamente tres millones cuatrocientos mil habitantes") == "es"
     assert speech_language("The commando mentioned an approximate population of three million.") == "en"
+    assert speech_language("A new era in AI.") == "en" and speech_language("Hay fever season.") == "en"
     assert speech_language("Hello, I am MacBot. I can read your documents and create images without internet.") == "en"
     assert speech_language("Use a GPU with 8 GB for the larger image model.") == "en"
 

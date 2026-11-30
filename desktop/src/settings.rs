@@ -40,7 +40,10 @@ pub struct SettingsPanel {
     trusted: bool,
     editing: Option<String>,
     status: String,
+    /// A conversation delete or workspace erase is in flight.
     working: bool,
+    /// A connection change is in flight or the rows on screen are not fresh yet.
+    connections_busy: bool,
     saving: bool,
     /// The conversation the user asked to delete; the prompt hides if another one is opened.
     confirm_delete: Option<String>,
@@ -166,6 +169,7 @@ impl SettingsPanel {
             editing: None,
             status: String::new(),
             working: false,
+            connections_busy: false,
             saving: false,
             confirm_delete: None,
         }
@@ -186,6 +190,7 @@ impl MacBot {
         pick(&panel.language, &LANGUAGE, config["language"].as_str().unwrap_or("en"), window, cx);
         self.settings.open = true;
         self.settings.confirm_delete = None;
+        self.settings.connections_busy = true;
         self.load_connections(window, cx);
         self.run(window, cx, |api| api.get("/privacy"), |this, result, _, _| {
             if let Some(privacy) = this.fail(result) {
@@ -198,7 +203,7 @@ impl MacBot {
     fn load_connections(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.run(window, cx, |api| Ok((api.get("/mcp/servers")?, api.get("/capabilities")?)), |this, result, _, _| {
             // Controls unlock only with fresh rows: an action on a stale row would resend its old trust setting.
-            this.settings.working = false;
+            this.settings.connections_busy = false;
             if let Some((servers, capabilities)) = this.fail(result) {
                 this.settings.servers = servers.as_array().cloned().unwrap_or_default();
                 this.settings.capabilities = capabilities;
@@ -213,7 +218,7 @@ impl MacBot {
         cx: &mut Context<Self>,
         work: impl FnOnce(crate::api::Api) -> Result<String, String> + Send + 'static,
     ) {
-        self.settings.working = true;
+        self.settings.connections_busy = true;
         self.settings.status.clear();
         self.run(window, cx, work, |this, result, window, cx| {
             if let Some(status) = this.fail(result) {
@@ -308,7 +313,7 @@ impl MacBot {
                 return cx.notify();
             }
         };
-        self.settings.working = true;
+        self.settings.connections_busy = true;
         self.settings.status.clear();
         let work = move |api: crate::api::Api| {
             for (index, body) in bodies.iter().enumerate() {
@@ -394,8 +399,9 @@ impl MacBot {
                 this.settings.open = false;
                 this.settings.confirm_delete = None;
                 this.settings.erase.update(cx, |state, cx| state.set_value("", window, cx));
-                if !all && this.active != deleted {
-                    // Another conversation was opened meanwhile; keep it on screen.
+                let opening_other = this.selecting.is_some() && this.selecting != deleted;
+                if !all && (this.active != deleted || opening_other) {
+                    // Another conversation was opened (or is opening) meanwhile; keep it on screen.
                     return this.refresh(window, cx);
                 }
                 // Drop in-memory copies of deleted images and recordings too.
@@ -410,8 +416,8 @@ impl MacBot {
     fn render_connections(&mut self, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme().colors;
         let panel = &self.settings;
-        let working = panel.working;
-        let http = selected(&panel.transport, cx).unwrap_or("http") == "http";
+        let working = panel.connections_busy;
+        let http =selected(&panel.transport, cx).unwrap_or("http") == "http";
         let can_save = !text(&panel.name, cx).is_empty() && !text(&panel.address, cx).is_empty();
         let can_import = !panel.import.read(cx).value().trim().is_empty();
         let mut section = v_flex()

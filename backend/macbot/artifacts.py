@@ -277,7 +277,7 @@ SPANISH_WORDS = {"el", "la", "los", "las", "de", "del", "al", "que", "y", "en", 
                  "con", "sin", "se", "su", "sus", "tu", "tus", "lo", "como", "pero", "más", "este", "esta", "soy", "puedo",
                  "hola", "gracias", "hasta", "pronto", "adiós", "sí", "buenos", "buenas", "días", "tardes", "noches",
                  "bien", "muy", "gusto", "también", "aquí", "hoy", "claro", "vale", "listo", "perfecto",
-                 "tiene", "tienen", "hay", "fue", "era", "puede", "pueden", "hace", "tres", "mil", "millones"}
+                 "tiene", "tienen", "fue", "puede", "pueden", "hace", "tres", "millones"}  # Not "era", "hay", "mil": English too.
 # Endings English words almost never have; they catch Spanish replies with few common words.
 SPANISH_ENDINGS = ("mente", "ción", "ciones", "ientos", "iendo")
 ENGLISH_WORDS = {"the", "of", "and", "to", "in", "is", "that", "for", "it", "with", "as", "on", "be", "this", "are", "you",

@@ -15,7 +15,7 @@ class Approval(BaseModel):
 def restore_masked(previous, updated):
     """Fills masked secrets back from the saved connection, only while it still points where they were given."""
     masked = any(content == "••••••" for field in ("env", "headers") for content in updated[field].values())
-    destination = ("transport", "url", "command")
+    destination = ("transport", "url", "command", "args", "cwd")  # For a local program, args and cwd choose what runs.
     if masked and any(previous.get(key, "") != updated.get(key, "") for key in destination):
         raise ValueError("This connection now points somewhere else. Enter the credentials again for the new address.")
     updated = dict(updated)

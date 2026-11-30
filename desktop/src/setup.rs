@@ -28,7 +28,7 @@ impl MacBot {
         }
     }
 
-    fn toggle_download(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_download(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (status, ..) = self.setup_state();
         let active = ["downloading", "verifying", "installing"].contains(&status.as_str());
         if self.engines.status != "ready" {

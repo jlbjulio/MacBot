@@ -50,6 +50,31 @@ async def test_downloads_unlock_individually_without_holding_inference_lock(tmp_
     assert not status["capabilities"]["audio"]
 
 
+async def test_resume_right_after_pause_restarts_the_downloads(tmp_path, monkeypatch):
+    controller = setup.Setup(tmp_path)
+    monkeypatch.setattr(controller, "status", lambda: {"status": "downloading"})
+    runs = []
+
+    async def run(service):
+        runs.append(1)
+        while not controller.stop.is_set():
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.05)  # A download winding down after Pause.
+
+    monkeypatch.setattr(controller, "run", run)
+    service = SimpleNamespace(setup=controller, tasks={}, store=SimpleNamespace(directory=tmp_path))
+    routes = {(route.path, tuple(route.methods)): route.endpoint for route in setup.setup_routes(service).routes}
+    start, pause = routes[("/api/setup", ("POST",))], routes[("/api/setup/pause", ("POST",))]
+    await start()
+    await asyncio.sleep(0.02)
+    await pause()
+    await start()
+    await asyncio.sleep(0.02)
+    assert len(runs) == 2 and not controller.stop.is_set()
+    controller.stop.set()
+    await controller.task
+
+
 def test_existing_file_is_verified_and_copied_without_network(tmp_path, monkeypatch):
     source = tmp_path / "existing.bin"
     source.write_bytes(b"already downloaded")
