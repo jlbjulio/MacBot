@@ -22,8 +22,7 @@ release/
 logs/
 .playwright-cli/
 output/
-src-tauri/target/
-src-tauri/gen/
+desktop/target/
 
 # Private workspaces and model weights
 backend/data/

@@ -1,6 +1,6 @@
 [project]
 name = "macbot-backend"
-version = "0.5.1"
+version = "0.6.0"
 requires-python = ">=3.11,<3.14"
 dependencies = [
   "fastapi>=0.115,<1", "uvicorn>=0.34,<1", "httpx>=0.28,<1",
@@ -11,7 +11,7 @@ dependencies = [
   "qdrant-client>=1.15,<2", "pillow>=11,<13", "psutil>=7,<8",
   "sentence-transformers[image]==6.1.0", "transformers==5.19.0", "librosa>=0.11,<1", "soundfile>=0.13,<1",
   "torch==2.11.0", "torchvision==0.26.0",
-  "piper-tts==1.8.0", "mcp==2.3.0", "langgraph-checkpoint-sqlite>=3,<5",
+  "kokoro-onnx==0.6.1", "mcp==2.3.0", "langgraph-checkpoint-sqlite>=3,<5",
   "pypdfium2==5.14.0", "python-pptx==1.0.2",
 ]
 

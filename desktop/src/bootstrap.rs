@@ -541,7 +541,7 @@ pub fn ensure(
         || ![
             "torch/__init__.py",
             "uvicorn/__init__.py",
-            "piper/__init__.py",
+            "kokoro_onnx/__init__.py",
         ]
         .iter()
         .all(|p| site.join(p).is_file())
@@ -649,7 +649,7 @@ pub fn ready(root: &Path) -> bool {
         "python/app/desktop_entry.py",
         "python/app/model-manifest.json",
         "python/Lib/site-packages/torch/__init__.py",
-        "python/Lib/site-packages/piper/__init__.py",
+        "python/Lib/site-packages/kokoro_onnx/__init__.py",
         "node/node.exe",
         "python/app/chat-model.json",
         "python/app/creation-models.json",

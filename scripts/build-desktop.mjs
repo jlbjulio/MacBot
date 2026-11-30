@@ -1,5 +1,4 @@
 import { spawnSync } from "node:child_process";
-import { createRequire } from "node:module";
 import {
   mkdirSync,
   openSync,
@@ -8,7 +7,6 @@ import {
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 
-const require = createRequire(import.meta.url);
 const pythonEnvironment = resolve(process.env.UV_PROJECT_ENVIRONMENT || join(process.env.LOCALAPPDATA || homedir(), "MacBot/Development/Python"));
 const python = join(pythonEnvironment, "Scripts/python.exe");
 if (process.platform !== "win32" || process.arch !== "x64") {
@@ -19,7 +17,6 @@ const env = {
   ...process.env,
   UV_PROJECT_ENVIRONMENT: pythonEnvironment,
   PATH: `${join(homedir(), ".cargo", "bin")};${process.env.PATH}`,
-  CARGO_BUILD_JOBS: "1",
 };
 const environmentLog = openSync("logs/python-environment.log", "w");
 const environment = spawnSync("uv", ["sync", "--locked", "--directory", "backend", "--extra", "dev", "--python", "3.11"], {
@@ -37,17 +34,17 @@ if (runtime.status !== 0) { console.error("Portable preparation failed. See logs
 if (process.argv.includes("--prepare-only")) process.exit(0);
 const log = openSync("logs/build-desktop.log", "w");
 const result = spawnSync(
-  process.execPath,
-  [require.resolve("@tauri-apps/cli/tauri.js"), "build", "--no-bundle"],
+  "cargo",
+  ["build", "--release", "--locked", "--manifest-path", "desktop/Cargo.toml"],
   { env, stdio: ["ignore", log, log], windowsHide: true },
 );
 if (result.status !== 0) {
-  console.error("Tauri build failed. See logs/build-desktop.log");
+  console.error("Desktop build failed. See logs/build-desktop.log", result.error?.message || "");
   process.exit(result.status ?? 1);
 }
 mkdirSync("release/MacBot-Portable/MacBot", { recursive: true });
 copyFileSync(
-  "src-tauri/target/release/macbot.exe",
+  "desktop/target/release/macbot.exe",
   "release/MacBot-Portable/MacBot/MacBot.exe",
 );
 const launcher = spawnSync(python, ["scripts/build-launcher.py"], {

@@ -21,19 +21,25 @@
     "license_url": "https://huggingface.co/baidu/ERNIE-Image-Turbo"
   },
   "voice": {
-    "repo": "rhasspy/piper-voices",
-    "revision": "c10ece1aade47bb51c153c893d14e5bf8e5b7117",
-    "license": "mit"
+    "repo": "fastrtc/kokoro-onnx",
+    "revision": "8d07950c9b6c87ce6809e9bba7bd494336217c2a",
+    "license": "apache-2.0",
+    "license_url": "https://huggingface.co/hexgrad/Kokoro-82M"
   },
   "verifier": {
-    "repo": "cross-encoder/nli-deberta-v3-small",
-    "revision": "fa2804872c3b4bd748f38c0185cc85775361e735",
-    "license": "apache-2.0"
+    "repo": "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7",
+    "revision": "b5113eb38ab63efdd7f280f8c144ea8b13f978ce",
+    "license": "mit"
   },
   "whisper": {
-    "repo": "Systran/faster-whisper-base",
-    "revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+    "repo": "Systran/faster-whisper-small",
+    "revision": "536b0662742c02347bc0e980a01041f333bce120",
     "license": "mit"
+  },
+  "reranker": {
+    "repo": "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1",
+    "revision": "1427fd652930e4ba29e8149678df786c240d8825",
+    "license": "apache-2.0"
   },
   "chat": {
     "repo": "unsloth/Qwen3.5-4B-GGUF",

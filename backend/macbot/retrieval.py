@@ -13,6 +13,7 @@ class RetrievalIndex:
         self.lock = threading.RLock()
         self.client = None
         self.gemma: Any = None
+        self.reranker: Any = None
         self.tokenizer = None
         self.engine = engine
         self.collection = "embeddinggemma2_914f7f89_768_v1"
@@ -92,12 +93,27 @@ class RetrievalIndex:
             hits = self.client.query_points(
                 self.collection,
                 query=vector,
-                limit=limit,
+                limit=limit * 4,
                 query_filter=models.Filter(
                     must=[models.FieldCondition(key="upload_id", match=models.MatchAny(any=uploads))]
                 ),
             ).points
-            return [{**(hit.payload or {}), "score": hit.score} for hit in hits]
+            results = [{**(hit.payload or {}), "score": hit.score} for hit in hits]
+            if len(results) <= limit:
+                return results
+            # The vector search casts a wide net; the cross-encoder reads each passage with the question.
+            if self.reranker is None:
+                from sentence_transformers import CrossEncoder
+                from .assets import prepare_asset
+                self.reranker = CrossEncoder(str(prepare_asset(self.directory, "reranker")), device="cpu",
+                                             max_length=512, local_files_only=True)
+            # Images, audio and video were matched by their media embedding; they keep their vector rank.
+            media = [item for item in results[:limit] if item.get("kind")]
+            passages = [item for item in results if not item.get("kind")]
+            scores = self.reranker.predict([(query, item.get("text", "")) for item in passages],
+                                           batch_size=8, show_progress_bar=False)
+            ranked = sorted(zip(scores, passages), key=lambda pair: float(pair[0]), reverse=True)
+            return (media + [item for _, item in ranked])[:limit]
 
     def index_media(self, uid, name, kind, path, text, segments=()):
         from qdrant_client import models
@@ -137,6 +153,8 @@ class RetrievalIndex:
             return len(items)
 
     def release_models(self):
+        with self.lock:
+            self.reranker = None
         if self.gemma is not None:
             self.gemma.release()
 

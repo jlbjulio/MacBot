@@ -17,7 +17,7 @@ arguments = sys.argv[1:]
 if "--reuse-whisper-cache" in arguments:
     arguments.remove("--reuse-whisper-cache")
     revision = MODELS["whisper"][1]
-    source = directory / "models/models--Systran--faster-whisper-base/snapshots" / revision
+    source = directory / "models" / ("models--" + MODELS["whisper"][0].replace("/", "--")) / "snapshots" / revision
     target = directory / "models/whisper"
     if (source / "model.bin").exists():
         shutil.copytree(source, target, dirs_exist_ok=True)

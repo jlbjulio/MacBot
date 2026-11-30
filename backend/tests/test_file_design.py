@@ -7,6 +7,14 @@ from macbot.artifacts import Deck
 import pytest
 
 
+def test_read_aloud_picks_the_reply_language():
+    from macbot.artifacts import speech_language
+    assert speech_language("Hola, soy MacBot. Puedo leer tus documentos y crear imágenes sin conexión a internet.") == "es"
+    assert speech_language("¿Listo?") == "es"
+    assert speech_language("Hello, I am MacBot. I can read your documents and create images without internet.") == "en"
+    assert speech_language("Use a GPU with 8 GB for the larger image model.") == "en"
+
+
 def test_currency_strings_become_real_chart_values(tmp_path):
     value = {"title": "Budget", "columns": ["Item", "Cost"],
              "rows": [["Coffee", "$5.00"], ["Books", "$12.00"]],

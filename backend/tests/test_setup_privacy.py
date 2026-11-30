@@ -17,11 +17,9 @@ async def test_cold_start_gate_returns_readable_native_error(monkeypatch):
     monkeypatch.setenv("MACBOT_PORTABLE", "1")
     monkeypatch.setattr(api, "setup", SimpleNamespace(status=lambda: {"status": "waiting", "models": [{"id": "whisper", "ready": False}]}))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://test") as client:
-        response = await client.post("/api/transcribe", json={}, headers={
-            "Authorization": f"Bearer {api.TOKEN}", "Origin": "http://tauri.localhost"})
+        response = await client.post("/api/transcribe", json={}, headers={"Authorization": f"Bearer {api.TOKEN}"})
     assert response.status_code == 409
     assert response.headers["cache-control"] == "no-store"
-    assert response.headers["access-control-allow-origin"] == "http://tauri.localhost"
 
 
 def test_verified_download_resumes_and_rejects_corruption(tmp_path, monkeypatch):

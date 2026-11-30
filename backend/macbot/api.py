@@ -12,7 +12,6 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel, Field
@@ -88,19 +87,6 @@ async def prevent_history_cache(request: Request, call_next):
     return response
 
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://127.0.0.1:5173",
-        "http://tauri.localhost",
-        "https://tauri.localhost",
-        "tauri://localhost",
-    ],
-    allow_methods=["GET", "POST", "PUT", "DELETE"],
-    allow_headers=["Authorization", "Content-Type"],
-)
-
-
 RunMode = Literal["chat", "research", "image", "audio", "spreadsheet", "presentation", "document", "tools"]
 
 
@@ -116,7 +102,7 @@ class RunRequest(BaseModel):
 class Settings(BaseModel):
     model: str = MODEL_NAME
     reasoning: Literal["low", "medium", "high"] = "medium"
-    whisper_model: Literal["tiny", "base", "small"] = "base"
+    whisper_model: Literal["tiny", "base", "small"] = "small"
     language: Literal["es", "en", "auto"] = "en"
 
 
@@ -126,7 +112,7 @@ class ModelDownload(BaseModel):
 
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "version": "0.5.1"}
+    return {"status": "ok", "version": "0.6.0"}
 
 
 @app.get("/api/models")
@@ -356,7 +342,7 @@ async def upload(file: UploadFile = File()):
         suffix = Path(name).suffix.lower()
         from .native_assets import fingerprint
         settings = store.setting("settings", {"language": "en"})
-        parser_version = f"macbot-0.4-fulltext-1-{fingerprint('ocr')}-{settings.get('language', 'en')}-{settings.get('whisper_model', 'base')}"
+        parser_version = f"macbot-0.4-fulltext-1-{fingerprint('ocr')}-{settings.get('language', 'en')}-{settings.get('whisper_model', 'small')}"
         details = {"sha256": __import__("hashlib").sha256(content).hexdigest(), "parser_version": parser_version}
         candidates = store.execute("SELECT u.*, d.data FROM uploads u JOIN upload_details d ON d.upload_id=u.id "
             "JOIN index_state i ON i.upload_id=u.id WHERE i.chunks>0 AND i.error='' "
@@ -441,10 +427,11 @@ def transcribe_audio(path, config):
     global voice_model
     from faster_whisper import WhisperModel
 
-    selected = config.get("whisper_model", "base")
+    # "base" is a setting saved by MacBot 0.5 and earlier; the prepared offline model is now "small".
+    selected = "small" if config.get("whisper_model", "small") == "base" else config.get("whisper_model", "small")
     if voice_model is None or voice_model[0] != selected:
         from .assets import prepare_asset
-        model_path = str(prepare_asset(store.directory, "whisper")) if selected == "base" else selected
+        model_path = str(prepare_asset(store.directory, "whisper")) if selected == "small" else selected
         voice_model = (
             selected,
             WhisperModel(

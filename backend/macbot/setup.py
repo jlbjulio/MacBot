@@ -12,14 +12,15 @@ from pathlib import Path
 import httpx
 from fastapi import APIRouter, HTTPException
 
-from .assets import MODELS, VOICE_FILE, VOICE_PREFIX
+from .assets import MODELS, VOICE_FILES
 
-CORE = ("voice", "whisper", "embedding", "verifier", "ocr", "image")
+CORE = ("voice", "whisper", "embedding", "reranker", "verifier", "ocr", "image")
 LABELS = {"chat": "Chat and vision", "embedding": "Multimodal search", "image": "Image creation",
-          "voice": "Spoken audio", "verifier": "Research evidence checks", "whisper": "Speech recognition", "ocr": "File reading"}
+          "voice": "Spoken audio", "verifier": "Research evidence checks", "whisper": "Speech recognition",
+          "ocr": "File reading", "reranker": "Document search ranking"}
 DEPENDENCIES = {"chat": ("chat",), "research": ("chat", "verifier"), "image": ("chat", "image"),
                 "audio": ("chat", "voice"), "spreadsheet": ("chat",), "presentation": ("chat",),
-                "document": ("chat",), "tools": ("chat",), "attachments": ("embedding", "ocr"),
+                "document": ("chat",), "tools": ("chat",), "attachments": ("embedding", "reranker", "ocr"),
                 "dictation": ("whisper",), "read_aloud": ("voice",)}
 
 
@@ -47,7 +48,7 @@ def asset_ready(directory, name):
                        and (target / item["path"]).is_file() and (target / item["path"]).stat().st_size == item["size"]
                        for item in value["files"])
         # Existing verified model folders from earlier MacBot builds remain usable.
-        return any(target.rglob("*.safetensors")) or any(target.rglob("*.bin")) or (target / VOICE_PREFIX / VOICE_FILE).is_file()
+        return any(target.rglob("*.safetensors")) or any(target.rglob("*.bin"))
     except (OSError, ValueError, KeyError, TypeError):
         return False
 
@@ -144,7 +145,7 @@ def download_asset(directory, name, progress=lambda *args: None, stop=None, reus
     if name in ("image", "whisper"):
         patterns += ["*.bin"]
     if name == "voice":
-        patterns = [VOICE_PREFIX + VOICE_FILE, VOICE_PREFIX + VOICE_FILE + ".json", VOICE_PREFIX + "MODEL_CARD"]
+        patterns = list(VOICE_FILES)
     files = [item for item in information.siblings or [] if any(fnmatch.fnmatch(item.rfilename, pattern) for pattern in patterns)
              and not any(tag in item.rfilename.lower() for tag in ("fp16", "flax", "onnx")) or
              name == "voice" and item.rfilename in patterns]

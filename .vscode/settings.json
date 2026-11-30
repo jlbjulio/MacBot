@@ -9,8 +9,7 @@
     "**/release/**": true,
     "**/logs/**": true,
     "**/backend/data/**": true,
-    "**/src-tauri/target/**": true,
-    "**/src-tauri/gen/**": true
+    "**/desktop/target/**": true
   },
   "search.exclude": {
     "build": true,
@@ -18,8 +17,7 @@
     "release": true,
     "logs": true,
     "backend/data": true,
-    "src-tauri/target": true,
-    "src-tauri/gen": true
+    "desktop/target": true
   },
   "markdownlint.config": {"MD013": false}
 }

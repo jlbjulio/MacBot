@@ -1,0 +1,402 @@
+//! Owns the local backend: first-run preparation, the Python process, its connection and its shutdown.
+use crate::bootstrap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::{
+    fs,
+    io::Write,
+    net::TcpListener,
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+struct ChildJob(windows_sys::Win32::Foundation::HANDLE);
+unsafe impl Send for ChildJob {}
+impl ChildJob {
+    fn new() -> std::io::Result<Self> {
+        use windows_sys::Win32::System::JobObjects::*;
+        unsafe {
+            let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if handle.is_null() {
+                return Err(std::io::Error::last_os_error());
+            }
+            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if SetInformationJobObject(
+                handle,
+                JobObjectExtendedLimitInformation,
+                &limits as *const _ as *const _,
+                std::mem::size_of_val(&limits) as u32,
+            ) == 0
+            {
+                windows_sys::Win32::Foundation::CloseHandle(handle);
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(Self(handle))
+        }
+    }
+    fn attach(&self, child: &Child) -> std::io::Result<()> {
+        use std::os::windows::io::AsRawHandle;
+        unsafe {
+            if windows_sys::Win32::System::JobObjects::AssignProcessToJobObject(
+                self.0,
+                child.as_raw_handle() as _,
+            ) == 0
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+        Ok(())
+    }
+}
+impl Drop for ChildJob {
+    fn drop(&mut self) {
+        unsafe {
+            windows_sys::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Connection {
+    pub base_url: String,
+    pub token: String,
+}
+
+#[derive(Default)]
+pub struct Runtime {
+    connection: Mutex<Option<Connection>>,
+    error: Mutex<Option<String>>,
+    children: Mutex<Vec<Child>>,
+    closing: AtomicBool,
+    job: Mutex<Option<ChildJob>>,
+    pub bootstrap: bootstrap::Bootstrap,
+}
+
+fn root() -> Result<PathBuf, String> {
+    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+    Ok(executable
+        .parent()
+        .ok_or("The MacBot folder could not be found.")?
+        .to_path_buf())
+}
+
+fn portable(root: &Path) -> bool {
+    root.join("portable.marker").is_file()
+}
+
+/// The workspace folder: `Data` beside a portable build, the same per-user folder Tauri used otherwise.
+pub fn data_directory() -> Result<PathBuf, String> {
+    if let Some(path) = std::env::var_os("MACBOT_DATA_DIR") {
+        return Ok(PathBuf::from(path));
+    }
+    let root = root()?;
+    if portable(&root) {
+        return Ok(root.join("Data"));
+    }
+    let local = std::env::var_os("LOCALAPPDATA").ok_or("The Windows local app data folder is missing.")?;
+    Ok(PathBuf::from(local).join("app.macbot.desktop"))
+}
+
+/// Holds a named mutex for this workspace folder; `None` means another MacBot already uses it.
+pub struct Instance(windows_sys::Win32::Foundation::HANDLE);
+impl Drop for Instance {
+    fn drop(&mut self) {
+        unsafe {
+            windows_sys::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
+}
+pub fn single_instance() -> Option<Instance> {
+    use sha2::{Digest, Sha256};
+    let folder = data_directory().unwrap_or_default();
+    let digest = Sha256::digest(folder.to_string_lossy().to_lowercase().as_bytes());
+    let name: Vec<u16> = format!("Local\\MacBot-{:x}", digest)[..30]
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    unsafe {
+        let handle = windows_sys::Win32::System::Threading::CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+        if handle.is_null() {
+            return None;
+        }
+        if windows_sys::Win32::Foundation::GetLastError() == windows_sys::Win32::Foundation::ERROR_ALREADY_EXISTS {
+            windows_sys::Win32::Foundation::CloseHandle(handle);
+            return None;
+        }
+        Some(Instance(handle))
+    }
+}
+
+impl Runtime {
+    fn register_child(&self, mut child: Child) -> Result<(), String> {
+        let mut children = self.children.lock().map_err(|e| e.to_string())?;
+        let attach = || -> Result<(), String> {
+            if self.closing.load(Ordering::Acquire) {
+                return Err("Startup cancelled".into());
+            }
+            let mut job = self.job.lock().map_err(|e| e.to_string())?;
+            if job.is_none() {
+                *job = Some(ChildJob::new().map_err(|e| e.to_string())?);
+            }
+            job.as_ref()
+                .unwrap()
+                .attach(&child)
+                .map_err(|e| e.to_string())
+        };
+        if let Err(error) = attach() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+        children.push(child);
+        Ok(())
+    }
+
+    /// Waits up to a minute for the backend; call it from a background thread.
+    pub fn connection(&self) -> Result<Connection, String> {
+        for _ in 0..240 {
+            if let Some(value) = self.connection.lock().map_err(|e| e.to_string())?.clone() {
+                return Ok(value);
+            }
+            if let Some(error) = self.error.lock().map_err(|e| e.to_string())?.clone() {
+                return Err(error);
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        Err("The local workspace could not start. Check your MacBot logs.".into())
+    }
+
+    fn start_backend(&self) -> Result<Connection, String> {
+        if let Ok(token) = std::env::var("MACBOT_TOKEN") {
+            return Ok(Connection {
+                base_url: std::env::var("MACBOT_API_URL").unwrap_or("http://127.0.0.1:8765/api".into()),
+                token,
+            });
+        }
+        let root = root()?;
+        let portable = portable(&root);
+        let directory = data_directory()?;
+        for folder in ["uploads", "artifacts", "models", "qdrant", "logs", "cache"] {
+            fs::create_dir_all(directory.join(folder)).map_err(|e| e.to_string())?;
+        }
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(2))
+            .build()
+            .map_err(|e| e.to_string())?;
+        let port = TcpListener::bind("127.0.0.1:0")
+            .map_err(|e| e.to_string())?
+            .local_addr()
+            .map_err(|e| e.to_string())?
+            .port();
+        let token = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+        let logfile = fs::File::create(directory.join("logs/backend.log")).map_err(|e| e.to_string())?;
+        let python = root.join("runtime/python/python.exe");
+        let mut command = Command::new(if portable { python.clone() } else { root.join("macbot-backend.exe") });
+        let existing_hf = std::env::var_os("HF_HUB_CACHE").or_else(|| {
+            std::env::var_os("HF_HOME").map(|path| PathBuf::from(path).join("hub").into_os_string())
+        });
+        if let Some(cache) = existing_hf {
+            command.env("MACBOT_EXISTING_HF_CACHE", cache);
+        }
+        if portable {
+            command.arg(root.join("runtime/python/app/desktop_entry.py"));
+            command.env("PYTHONHOME", python.parent().unwrap());
+            command.env("MACBOT_PORTABLE", "1");
+        }
+        command
+            .args(["--port", &port.to_string(), "--parent-watch"])
+            .env("MACBOT_TOKEN", &token)
+            .env("MACBOT_DATA_DIR", &directory)
+            .env("HF_HOME", directory.join("cache/huggingface"))
+            .env("HF_HUB_CACHE", directory.join("cache/huggingface/hub"))
+            .env("HF_ASSETS_CACHE", directory.join("cache/huggingface/assets"))
+            .env("HF_XET_CACHE", directory.join("cache/huggingface/xet"))
+            .env("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+            .env("HF_HUB_DISABLE_TELEMETRY", "1")
+            .env("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
+            .env("DO_NOT_TRACK", "1")
+            .env("TOKENIZERS_PARALLELISM", "false")
+            .stdin(Stdio::piped())
+            .stdout(logfile.try_clone().map_err(|e| e.to_string())?)
+            .stderr(logfile);
+        let child = spawn_hidden(&mut command).map_err(|e| format!("The local workspace could not start: {e}"))?;
+        let pid = child.id();
+        self.register_child(child)?;
+        let base_url = format!("http://127.0.0.1:{port}/api");
+        let start = Instant::now();
+        // Cold initialization of the local AI libraries exceeded 55 seconds during native QA.
+        while start.elapsed() < Duration::from_secs(180) {
+            if self.closing.load(Ordering::Acquire) {
+                return Err("Startup cancelled".into());
+            }
+            // Fail fast when the backend exits during startup instead of waiting out the timeout.
+            let exited = self
+                .children
+                .lock()
+                .map_err(|e| e.to_string())?
+                .iter_mut()
+                .find(|child| child.id() == pid)
+                .and_then(|child| child.try_wait().ok().flatten());
+            if let Some(status) = exited {
+                return Err(format!(
+                    "The local workspace stopped during startup ({status}). Check {}",
+                    directory.join("logs/backend.log").display()
+                ));
+            }
+            if client
+                .get(format!("{base_url}/health"))
+                .bearer_auth(&token)
+                .send()
+                .map(|r| r.status().is_success())
+                .unwrap_or(false)
+            {
+                return Ok(Connection { base_url, token });
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        Err(format!(
+            "The local workspace did not respond. Check {}",
+            directory.join("logs/backend.log").display()
+        ))
+    }
+
+    fn stop_owned(&self) {
+        if let Ok(mut children) = self.children.lock() {
+            for child in children.iter_mut().rev() {
+                if let Some(mut input) = child.stdin.take() {
+                    let _ = input.write_all(b"shutdown\n");
+                }
+                for _ in 0..20 {
+                    if child.try_wait().ok().flatten().is_some() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                if child.try_wait().ok().flatten().is_none() {
+                    let _ = child.kill();
+                }
+                for _ in 0..20 {
+                    if child.try_wait().ok().flatten().is_some() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+            children.clear();
+        }
+        if let Ok(mut job) = self.job.lock() {
+            job.take();
+        }
+    }
+
+    pub fn shutdown(&self) {
+        self.closing.store(true, Ordering::Release);
+        self.bootstrap.stop.store(true, Ordering::Release);
+        self.stop_owned();
+    }
+
+    pub fn pause(&self) {
+        self.bootstrap.stop.store(true, Ordering::Release);
+    }
+
+    fn run_preparation(&self, data: &Path, command: &mut Command) -> Result<(), String> {
+        let log = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(data.join("logs/preparation.log"))
+            .map_err(|e| e.to_string())?;
+        command
+            .stdin(Stdio::null())
+            .stdout(log.try_clone().map_err(|e| e.to_string())?)
+            .stderr(log);
+        let child = spawn_hidden(command).map_err(|e| e.to_string())?;
+        let pid = child.id();
+        self.register_child(child)?;
+        let started = Instant::now();
+        loop {
+            let interrupted =
+                self.bootstrap.stop.load(Ordering::Acquire) || self.closing.load(Ordering::Acquire);
+            let mut children = self.children.lock().map_err(|e| e.to_string())?;
+            let child = children
+                .iter_mut()
+                .find(|child| child.id() == pid)
+                .ok_or("Preparation process closed")?;
+            if interrupted || started.elapsed() > Duration::from_secs(3600) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(if interrupted {
+                    "paused".into()
+                } else {
+                    "Preparation took too long. Retry to reuse completed downloads.".into()
+                });
+            }
+            if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+                return if status.success() {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "Preparation failed. Retry, or check {} for details.",
+                        data.join("logs/preparation.log").display()
+                    ))
+                };
+            }
+            drop(children);
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+}
+
+fn spawn_hidden(command: &mut Command) -> std::io::Result<Child> {
+    use std::os::windows::process::CommandExt;
+    command.creation_flags(0x08000000);
+    command.spawn()
+}
+
+/// Prepares engines when needed, then starts the backend, on a background thread.
+pub fn begin_startup(runtime: &Arc<Runtime>) {
+    let state = &runtime.bootstrap;
+    if state.progress.lock().unwrap().status == "ready"
+        || runtime.closing.load(Ordering::Acquire)
+        || state.active.swap(true, Ordering::AcqRel)
+    {
+        return;
+    }
+    state.stop.store(false, Ordering::Release);
+    *runtime.error.lock().unwrap() = None;
+    let runtime = runtime.clone();
+    std::thread::spawn(move || {
+        let result = (|| -> Result<(), String> {
+            let root = root()?;
+            if portable(&root) {
+                let data = data_directory()?;
+                bootstrap::ensure(&root, &data, &runtime.bootstrap, &mut |command| {
+                    runtime.run_preparation(&data, command)
+                })?;
+            }
+            runtime.bootstrap.phase("starting", 0, 0, "");
+            runtime.stop_owned();
+            *runtime.error.lock().unwrap() = None;
+            let value = runtime.start_backend()?;
+            *runtime.connection.lock().unwrap() = Some(value);
+            Ok(())
+        })();
+        let state = &runtime.bootstrap;
+        let previous = state.progress.lock().unwrap().clone();
+        if let Err(error) = &result {
+            if error != "paused" {
+                // Waiting requests report the real cause instead of a generic timeout.
+                *runtime.error.lock().unwrap() = Some(error.clone());
+            }
+        }
+        // Clear `active` before publishing the final phase so a Resume clicked right after is not dropped.
+        state.active.store(false, Ordering::Release);
+        match result {
+            Ok(()) => state.phase("ready", previous.total, previous.total, ""),
+            Err(error) if error == "paused" => state.phase("paused", previous.completed, previous.total, ""),
+            Err(error) => state.phase("failed", previous.completed, previous.total, &error),
+        }
+    });
+}

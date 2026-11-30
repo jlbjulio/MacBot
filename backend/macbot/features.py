@@ -42,7 +42,8 @@ def feature_routes(service):
         if not rows:
             raise HTTPException(404, "The assistant message could not be found.")
         from .artifacts import synthesize
-        path = service.store.directory / "artifacts" / f"voice-{identifier}.wav"
+        # The engine name keeps recordings cached by an earlier voice engine from being replayed.
+        path = service.store.directory / "artifacts" / f"voice-{identifier}-kokoro.wav"
         if not path.exists():
             async with service.work_lock:
                 await asyncio.to_thread(service.retrieval.release_models)

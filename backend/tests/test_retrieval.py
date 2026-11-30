@@ -30,6 +30,30 @@ def test_qdrant_filters_out_other_conversations(tmp_path):
     index.close()
 
 
+def test_reranker_reorders_wide_vector_results(tmp_path):
+    from qdrant_client import QdrantClient, models
+
+    class Embedding:
+        def encode(self, texts, query=False):
+            import numpy as np
+            return [np.array([1.0, 0.0]) for _ in texts]
+
+    class Reranker:
+        def predict(self, pairs, **options):
+            return [float(text.startswith("best")) for _, text in pairs]
+
+    index = RetrievalIndex(tmp_path)
+    index.client = QdrantClient(":memory:")
+    index.gemma, index.reranker = Embedding(), Reranker()
+    index.client.create_collection(index.collection, vectors_config=models.VectorParams(size=2, distance=models.Distance.COSINE))
+    index.client.upsert(index.collection, points=[
+        models.PointStruct(id=i, vector=[1.0, 0.1 * i], payload={"upload_id": "doc", "text": "best" if i == 7 else f"other {i}"})
+        for i in range(8)])
+    result = index.search("question", ["doc"], limit=2)
+    assert len(result) == 2 and result[0]["text"] == "best"
+    index.close()
+
+
 def test_chunking_preserves_token_boundaries_and_full_tail(tmp_path):
     from tokenizers import Tokenizer
     from tokenizers.models import WordLevel

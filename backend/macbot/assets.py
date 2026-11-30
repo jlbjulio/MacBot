@@ -5,12 +5,12 @@ MODELS = {
     "embedding": ("google/embeddinggemma-2", "914f7f89142e33e77833254d9c9b90c3cef7303b"),
     "image": ("unsloth/ERNIE-Image-Turbo-GGUF", "a38270280633a5d318a9f51c18ef95eefb07c423"),
     "ocr": ("PaddlePaddle/PaddleOCR-VL-1.6-GGUF", "511b09642bb324401f15f97cc23bc67e8f0a291d"),
-    "voice": ("rhasspy/piper-voices", "c10ece1aade47bb51c153c893d14e5bf8e5b7117"),
-    "verifier": ("cross-encoder/nli-deberta-v3-small", "fa2804872c3b4bd748f38c0185cc85775361e735"),
-    "whisper": ("Systran/faster-whisper-base", "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66"),
+    "voice": ("fastrtc/kokoro-onnx", "8d07950c9b6c87ce6809e9bba7bd494336217c2a"),
+    "verifier": ("MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7", "b5113eb38ab63efdd7f280f8c144ea8b13f978ce"),
+    "whisper": ("Systran/faster-whisper-small", "536b0662742c02347bc0e980a01041f333bce120"),
+    "reranker": ("cross-encoder/mmarco-mMiniLMv2-L12-H384-v1", "1427fd652930e4ba29e8149678df786c240d8825"),
 }
-VOICE_PREFIX = "en/en_US/ljspeech/medium/"
-VOICE_FILE = "en_US-ljspeech-medium.onnx"
+VOICE_FILES = ("kokoro-v1.0.onnx", "voices-v1.0.bin")
 
 
 def prepare_asset(directory, name):

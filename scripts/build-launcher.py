@@ -10,7 +10,7 @@ build.mkdir(parents=True, exist_ok=True)
 kits = Path(os.environ["ProgramFiles(x86)"]) / "Windows Kits/10/bin"
 rc = max(kits.glob("10.*/x64/rc.exe"), key=lambda path: tuple(map(int, path.parts[-3].split("."))))
 resource = build / "launcher.rc"
-resource.write_text('1 ICON "' + (root / "src-tauri/icons/icon.ico").as_posix() + '"\n', encoding="utf-8")
+resource.write_text('1 ICON "' + (root / "desktop/icons/icon.ico").as_posix() + '"\n', encoding="utf-8")
 with (root / "logs/build-launcher.log").open("w") as log:
     subprocess.run([str(rc), "/nologo", "/fo", str(build / "launcher.res"), str(resource)],
                    check=True, stdout=log, stderr=log)

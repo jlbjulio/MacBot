@@ -6,7 +6,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import BaseModel, Field, model_validator
 
-from .assets import VOICE_FILE, VOICE_PREFIX, prepare_asset
+from .assets import VOICE_FILES, prepare_asset
 from .design import FONT_FILES, Table, Theme, DocumentSpec, readable_color, requested_theme, write_document
 
 
@@ -273,16 +273,31 @@ def write_deck(value, path):
     render_deck(value, path)
 
 
+SPANISH_WORDS = {"el", "la", "los", "las", "de", "del", "al", "que", "y", "en", "un", "una", "es", "son", "está", "por", "para",
+                 "con", "sin", "se", "su", "sus", "tu", "tus", "lo", "como", "pero", "más", "este", "esta", "soy", "puedo"}
+ENGLISH_WORDS = {"the", "of", "and", "to", "in", "is", "that", "for", "it", "with", "as", "on", "be", "this", "are", "you",
+                 "not", "or", "by", "can", "your", "i", "am", "my"}
+
+
+def speech_language(text):
+    lowered = text.lower()
+    words = re.findall(r"[a-záéíóúñü]+", lowered)
+    # Accents, ñ and opening ¿¡ only appear in the Spanish replies MacBot writes.
+    spanish = sum(word in SPANISH_WORDS for word in words) + len(re.findall(r"[áéíóúñ¿¡]", lowered))
+    return "es" if spanish > sum(word in ENGLISH_WORDS for word in words) else "en"
+
+
 def synthesize(text, path, directory):
-    from piper import PiperVoice
-    from piper.config import SynthesisConfig
-    model = prepare_asset(directory, "voice") / VOICE_PREFIX / VOICE_FILE
-    voice = PiperVoice.load(model, use_cuda=False)
+    import soundfile
+    from kokoro_onnx import Kokoro
+    folder = prepare_asset(directory, "voice")
+    engine = Kokoro(*(str(folder / name) for name in VOICE_FILES))
+    voice, lang = ("ef_dora", "es") if speech_language(text) == "es" else ("af_heart", "en-us")
+    samples, rate = engine.create(text[:6000], voice=voice, speed=1.0, lang=lang)
     # Write beside the target and publish only a verified recording, so a failed run is never cached.
     partial = path.with_name(path.name + ".partial")
     try:
-        with wave.open(str(partial), "wb") as output:
-            voice.synthesize_wav(text[:6000], output, syn_config=SynthesisConfig(length_scale=1.05))
+        soundfile.write(str(partial), samples, rate, format="WAV", subtype="PCM_16")
         with wave.open(str(partial), "rb") as check:
             if check.getnframes() == 0:
                 raise ValueError("The voice engine produced an empty recording.")
@@ -511,5 +526,5 @@ async def generate(mode, prompt, runtime, model, store, job_id, emit, uploads=No
         metadata = {"theme": value["theme"]}
         answer = f"Created **{value['title']}**. Download your {mode} below."
     return {"answer": answer, "sources": [], "artifacts": [{"id": artifact_id, "kind": mode,
-            "name": f"MacBot.{extension}", "path": str(path), "metadata": {"prompt": prompt, "engine": "ERNIE-Image-Turbo / stable-diffusion.cpp" if mode == "image" else "Piper" if mode == "audio" else model,
+            "name": f"MacBot.{extension}", "path": str(path), "metadata": {"prompt": prompt, "engine": "ERNIE-Image-Turbo / stable-diffusion.cpp" if mode == "image" else "Kokoro" if mode == "audio" else model,
             **metadata}}]}

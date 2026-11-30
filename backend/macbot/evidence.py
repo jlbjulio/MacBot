@@ -8,8 +8,9 @@ def normalized(value):
 
 
 def source_passages(question, sources):
-    stop = {"the", "a", "an", "is", "are", "can", "does", "what", "how", "do", "to", "of", "in", "and", "its", "with", "give", "one", "according", "official", "documentation", "client"}
-    words = set(re.findall(r"[a-z0-9]+", question.lower())) - stop
+    stop = {"the", "a", "an", "is", "are", "can", "does", "what", "how", "do", "to", "of", "in", "and", "its", "with", "give", "one", "according", "official", "documentation", "client",
+            "el", "la", "los", "las", "un", "una", "es", "son", "de", "del", "en", "y", "que", "qué", "cómo", "con", "por", "para", "según"}
+    words = set(re.findall(r"\w+", question.lower())) - stop
     ranked = []
     for source in sources:
         if source.get("status") != "read":
@@ -28,7 +29,7 @@ def source_passages(question, sources):
                     quote = quote[subject.start():]
                 if len(quote.split()) < 6 or "[…]" in quote:
                     continue
-                overlap = words & set(re.findall(r"[a-z0-9]+", quote.lower()))
+                overlap = words & set(re.findall(r"\w+", quote.lower()))
                 if len(overlap) < 2:
                     continue
                 score = len(overlap) + (0.4 if len(tokens) <= 24 else 0)

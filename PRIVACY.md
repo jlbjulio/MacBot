@@ -6,7 +6,7 @@ MacBot is a local Windows application. No account, analytics service or automati
 
 The portable MacBot/Data folder contains history, attachments, generated files, transcripts, search vectors, task checkpoints, tool-call records and settings. Ordinary history and files are not encrypted. Anyone who can read this folder can access them. Protect it with your Windows account and device encryption, and include it in your own backup policy.
 
-The portable browser profile also stays inside MacBot/Data/cache/webview. Private API responses use Cache-Control: no-store. Workspace erasure keeps the running browser profile; close the application before removing that cache folder manually.
+The app draws its own window and holds images and recordings it shows in memory only, so no browser profile or web cache is kept. Earlier versions left one in MacBot/Data/cache/webview; you can delete that folder.
 
 Values in MCP environment-variable and authentication-header fields use Windows DPAPI protection. The application can decrypt them while running under your Windows account. They must be entered again on another Windows account. Keep secrets in those fields: URLs, commands and ordinary arguments are stored as normal settings. Do not share the Data folder or an archive of your personal workspace.
 

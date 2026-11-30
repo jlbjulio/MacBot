@@ -2,7 +2,7 @@
   "include": ["backend/macbot", "backend/tests", "backend/desktop_entry.py", "scripts"],
   "exclude": [
     "**/.venv", "**/__pycache__", "node_modules", "build", "dist", "release", "logs",
-    "backend/data", "Data", "runtime", "src-tauri/target", "src-tauri/gen", ".playwright-cli"
+    "backend/data", "Data", "runtime", "desktop/target",".playwright-cli"
   ],
   "extraPaths": ["backend"],
   "pythonVersion": "3.11",

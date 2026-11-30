@@ -71,7 +71,8 @@ def privacy_routes(service):
             for artifact in service.store.execute("SELECT path FROM artifacts WHERE chat_id=?", (identifier,)):
                 remove_owned(root, artifact["path"])
             for message in service.store.execute("SELECT id FROM messages WHERE chat_id=?", (identifier,)):
-                remove_owned(root, root / "artifacts" / f"voice-{message['id']}.wav")
+                for suffix in ("", "-kokoro"):
+                    remove_owned(root, root / "artifacts" / f"voice-{message['id']}{suffix}.wav")
                 for extension in ("md", "txt", "docx", "pdf"):
                     remove_owned(root, root / "artifacts" / f"macbot-{message['id']}.{extension}")
             for upload_id in orphaned:

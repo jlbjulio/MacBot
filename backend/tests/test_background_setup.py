@@ -85,7 +85,7 @@ def test_hugging_face_cache_reuse_uses_exact_pinned_revision(tmp_path, monkeypat
     source = tmp_path / "cache.bin"
     data = b"verified existing voice"
     source.write_bytes(data)
-    item = SimpleNamespace(rfilename=setup.VOICE_PREFIX + setup.VOICE_FILE, size=len(data),
+    item = SimpleNamespace(rfilename=setup.VOICE_FILES[0], size=len(data),
                            lfs=SimpleNamespace(sha256=hashlib.sha256(data).hexdigest()), blob_id=None)
     monkeypatch.setattr(hub, "HfApi", lambda: SimpleNamespace(model_info=lambda *args, **kwargs: SimpleNamespace(siblings=[item])))
     revisions = []
@@ -116,7 +116,7 @@ async def test_portable_metadata_remains_available_during_preparation(monkeypatc
         response = await client.post("/api/runs", headers=headers, json={"chat_id": "missing", "prompt": "Generate an image of a moon"})
         assert response.status_code == 409 and "Image creation" in response.json()["detail"]
         monkeypatch.setattr(api, "setup", SimpleNamespace(status=lambda: {
-            "models": [{"id": key, "ready": key in ("chat", "embedding", "ocr")} for key in ("chat", *setup.CORE)],
+            "models": [{"id": key, "ready": key in ("chat", "embedding", "reranker", "ocr")} for key in ("chat", *setup.CORE)],
         }))
         for filename in ("clip.wav", "clip.mp4"):
             response = await client.post("/api/uploads", headers=headers, files={"file": (filename, b"not media")})
