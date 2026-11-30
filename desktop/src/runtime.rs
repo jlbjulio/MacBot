@@ -4,7 +4,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     fs,
     io::Write,
-    net::TcpListener,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex},
@@ -146,8 +145,9 @@ pub fn single_instance() -> Option<Instance> {
 }
 
 /// Brings the open MacBot window forward on a second launch: the window of the process that holds this workspace
-/// (its id from `instance.pid`). Only when that file is missing or names no running process, the only window of
-/// this same executable. A holder whose window is not open yet gets nothing, rather than another workspace's window.
+/// (its id from `instance.pid`). A holder that is a running MacBot (any copy) but has no window yet gets nothing,
+/// rather than another workspace's window. Only when the file is missing or names no running MacBot, the only window
+/// of this same executable.
 fn show_running(pid: Option<u32>) {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
@@ -157,17 +157,22 @@ fn show_running(pid: Option<u32>) {
     let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
     // GPUI's window class with the MacBot title (not Zed, which shares the class).
     let (class, title) = (wide("Zed::Window"), wide("MacBot"));
-    let same_exe = |process_id: u32| unsafe {
-        let Ok(exe) = std::env::current_exe() else { return false };
+    let exe = std::env::current_exe().unwrap_or_default();
+    // The executable path of a running process, or None when it has exited or can't be read.
+    let image = |process_id: u32| unsafe {
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id);
         if process.is_null() {
-            return false;
+            return None;
         }
         let mut path = [0u16; 1024];
         let mut length = path.len() as u32;
         let named = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut length) != 0;
         CloseHandle(process);
-        named && String::from_utf16_lossy(&path[..length as usize]).eq_ignore_ascii_case(&exe.to_string_lossy())
+        named.then(|| PathBuf::from(String::from_utf16_lossy(&path[..length as usize])))
+    };
+    let same_exe = |process_id: u32| image(process_id).is_some_and(|path| path.as_os_str().eq_ignore_ascii_case(exe.as_os_str()));
+    let any_copy = |process_id: u32| {
+        image(process_id).is_some_and(|path| path.file_name().zip(exe.file_name()).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b)))
     };
     unsafe {
         let mut windows = Vec::new();
@@ -184,7 +189,7 @@ fn show_running(pid: Option<u32>) {
         let chosen = match windows.iter().find(|(_, owner)| Some(*owner) == pid) {
             Some(&(window, _)) => Some(window),
             // The holder is alive but still opening its window.
-            None if pid.is_some_and(|pid| same_exe(pid)) => None,
+            None if pid.is_some_and(|pid| any_copy(pid)) => None,
             None => {
                 let ours: Vec<_> = windows.iter().filter(|(_, owner)| same_exe(*owner)).collect();
                 (ours.len() == 1).then(|| ours[0].0)
@@ -257,11 +262,12 @@ impl Runtime {
             .timeout(Duration::from_secs(2))
             .build()
             .map_err(|e| e.to_string())?;
-        let port = TcpListener::bind("127.0.0.1:0")
-            .map_err(|e| e.to_string())?
-            .local_addr()
-            .map_err(|e| e.to_string())?
-            .port();
+        // The backend binds a free port itself and writes it here, so no other program can take it in between.
+        let port_file = directory.join("logs/backend.port");
+        match fs::remove_file(&port_file) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.to_string()),
+            _ => {}
+        }
         let token = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
         let logfile = fs::File::create(directory.join("logs/backend.log")).map_err(|e| e.to_string())?;
         let python = root.join("runtime/python/python.exe");
@@ -278,7 +284,9 @@ impl Runtime {
             command.env("MACBOT_PORTABLE", "1");
         }
         command
-            .args(["--port", &port.to_string(), "--parent-watch"])
+            .arg("--port-file")
+            .arg(&port_file)
+            .arg("--parent-watch")
             .env("MACBOT_TOKEN", &token)
             .env("MACBOT_DATA_DIR", &directory)
             .env("HF_HOME", directory.join("cache/huggingface"))
@@ -296,7 +304,7 @@ impl Runtime {
         let child = spawn_hidden(&mut command).map_err(|e| format!("The local workspace could not start: {e}"))?;
         let pid = child.id();
         self.register_child(child)?;
-        let base_url = format!("http://127.0.0.1:{port}/api");
+        let mut base_url = None;
         let start = Instant::now();
         // Cold initialization of the local AI libraries exceeded 55 seconds during native QA.
         while start.elapsed() < Duration::from_secs(180) {
@@ -317,14 +325,17 @@ impl Runtime {
                     directory.join("logs/backend.log").display()
                 ));
             }
-            if client
-                .get(format!("{base_url}/health"))
-                .bearer_auth(&token)
-                .send()
-                .map(|r| r.status().is_success())
-                .unwrap_or(false)
-            {
-                return Ok(Connection { base_url, token });
+            if base_url.is_none() {
+                // The file is renamed into place whole, so it is either missing or complete.
+                base_url = fs::read_to_string(&port_file)
+                    .ok()
+                    .and_then(|text| text.trim().parse::<u16>().ok())
+                    .map(|port| format!("http://127.0.0.1:{port}/api"));
+            }
+            if let Some(url) = &base_url {
+                if client.get(format!("{url}/health")).bearer_auth(&token).send().is_ok_and(|r| r.status().is_success()) {
+                    return Ok(Connection { base_url: url.clone(), token });
+                }
             }
             std::thread::sleep(Duration::from_millis(250));
         }

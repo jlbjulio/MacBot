@@ -106,6 +106,14 @@ async def test_resume_right_after_pause_restarts_the_downloads(tmp_path, monkeyp
     controller.task.cancel()
     await asyncio.sleep(0.1)
     assert len(runs) == 3 and controller.task.done()
+    # Shutdown while a paused run winds down on its own with a resume queued: it is not restarted either.
+    await start()
+    await asyncio.sleep(0.02)
+    await pause()
+    await start()
+    controller.close()
+    await asyncio.sleep(0.1)
+    assert len(runs) == 4 and controller.task.done()
 
 
 def test_existing_file_is_verified_and_copied_without_network(tmp_path, monkeypatch):

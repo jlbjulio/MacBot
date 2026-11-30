@@ -50,7 +50,7 @@ async def lifespan(app):
         logger.warning("MACBOT_TOKEN is missing. Start through the desktop app or the development launcher.")
     yield
     if hasattr(sys.modules[__name__], "setup"):
-        setup.stop.set()
+        setup.close()
     for task in list(tasks.values()):
         task.cancel()
     await asyncio.gather(*tasks.values(), return_exceptions=True)
@@ -116,7 +116,7 @@ class Settings(BaseModel):
 
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "version": "0.6.0"}
+    return {"status": "ok", "version": "0.6.1"}
 
 
 @app.get("/api/models")

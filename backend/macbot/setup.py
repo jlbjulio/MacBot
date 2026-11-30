@@ -201,6 +201,11 @@ class Setup:
         self.resume = False  # Resume was asked while a paused run was still winding down.
         self.manifest = json.loads((Path(__file__).resolve().parents[1] / "chat-model.json").read_text()) if (Path(__file__).resolve().parents[1] / "chat-model.json").exists() else None
 
+    def close(self):
+        """Shutdown: stop the current run and drop a queued resume, so nothing restarts after it."""
+        self.resume = False
+        self.stop.set()
+
     def chat_ready(self):
         root = self.directory / "models/chat"
         try:
